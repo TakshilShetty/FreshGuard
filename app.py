@@ -67,7 +67,7 @@ def _db():
 
 @st.cache_data(ttl=2, show_spinner=False)
 def list_db_specimens() -> list[str]:
-    """Specimen ids in MongoDB, most recently updated first (prioritizing BOX-1 / BANANA-LIVE)."""
+    """Specimen ids in MongoDB or Supabase, most recently updated first (prioritizing BOX-1 / BANANA-LIVE)."""
     try:
         raw_list = [
             d["_id"]
@@ -81,9 +81,22 @@ def list_db_specimens() -> list[str]:
             if priority in raw_list:
                 raw_list.remove(priority)
                 raw_list.insert(0, priority)
-        return raw_list
+        if raw_list:
+            return raw_list
     except Exception:
-        return []
+        pass
+
+    try:
+        from src.supabase_client import fetch_distinct_specimens, is_configured
+
+        if is_configured():
+            s_list = fetch_distinct_specimens()
+            if s_list:
+                return s_list
+    except Exception:
+        pass
+
+    return []
 
 
 def _summarize_df_card(sid: str, df: pd.DataFrame, default_conn: str = "DB") -> dict:
@@ -128,7 +141,39 @@ def load_db_fleet() -> list[dict]:
         sdf = load_readings(sid)
         if not sdf.empty:
             cards.append(_summarize_df_card(sid, sdf, default_conn="USB/DB"))
-    return cards
+    if cards:
+        return cards
+
+    try:
+        from src.supabase_client import fetch_recent_readings, is_configured
+
+        if is_configured():
+            s_rows = fetch_recent_readings(limit=100)
+            if s_rows:
+                by_sid: dict[str, dict] = {}
+                for r in s_rows:
+                    sid = r.get("specimen_id")
+                    if sid and sid not in by_sid:
+                        by_sid[sid] = r
+                for sid, r in by_sid.items():
+                    cards.append({
+                        "node_id": str(r.get("node_id") or sid),
+                        "specimen_id": sid,
+                        "fruit_type": normalize_fruit_type(r.get("fruit_type") or "banana"),
+                        "conn_type": str(r.get("conn_type") or "wifi"),
+                        "battery_pct": r.get("battery_pct"),
+                        "temperature_c": r.get("temperature_c"),
+                        "humidity_percent": r.get("humidity_percent"),
+                        "label": r.get("risk_level") or "FRESH",
+                        "risk_score": r.get("risk_score"),
+                        "shelf_life_days": r.get("shelf_life_days"),
+                        "origin": "supabase_cloud",
+                    })
+                return cards
+    except Exception:
+        pass
+
+    return []
 
 
 @st.cache_data(show_spinner=False)
@@ -206,6 +251,23 @@ def load_readings(specimen: str | None) -> pd.DataFrame:
                 df["source"] = T.DATA_SOURCE
             df.attrs["origin"] = f"MongoDB {DB_NAME}.{READINGS_COLLECTION}"
             return df
+    except Exception:
+        pass
+
+    try:
+        from src.supabase_client import fetch_recent_readings, is_configured
+
+        if is_configured() and specimen:
+            s_rows = fetch_recent_readings(limit=500, specimen_id=specimen)
+            if s_rows:
+                s_rows = s_rows[::-1]
+                df = pd.DataFrame(s_rows)
+                if "created_at" in df:
+                    df["timestamp"] = pd.to_datetime(df["created_at"])
+                if "source" not in df:
+                    df["source"] = "Supabase Cloud"
+                df.attrs["origin"] = "Supabase Cloud Database"
+                return df
     except Exception:
         pass
 

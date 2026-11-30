@@ -168,7 +168,11 @@ def sync_node(node_id: str, summary: Dict[str, Any], block: bool = False) -> Non
         threading.Thread(target=_worker, daemon=True).start()
 
 
-def fetch_recent_readings(limit: int = 50, fruit_type: Optional[str] = None) -> List[Dict[str, Any]]:
+def fetch_recent_readings(
+    limit: int = 50,
+    fruit_type: Optional[str] = None,
+    specimen_id: Optional[str] = None,
+) -> List[Dict[str, Any]]:
     """Fetch latest readings from Supabase for UI or fallback queries."""
     if not is_configured():
         return []
@@ -176,6 +180,8 @@ def fetch_recent_readings(limit: int = 50, fruit_type: Optional[str] = None) -> 
         url = f"{_SUPABASE_URL}/rest/v1/readings?select=*&order=id.desc&limit={limit}"
         if fruit_type:
             url += f"&fruit_type=eq.{fruit_type}"
+        if specimen_id:
+            url += f"&specimen_id=eq.{urllib.request.quote(specimen_id)}"
         headers = _postgrest_headers()
         del headers["Prefer"]
         req = urllib.request.Request(url, headers=headers, method="GET")
@@ -184,4 +190,25 @@ def fetch_recent_readings(limit: int = 50, fruit_type: Optional[str] = None) -> 
             return data if isinstance(data, list) else []
     except Exception as exc:
         logger.warning("Supabase fetch failed: %s", exc)
+        return []
+
+
+def fetch_distinct_specimens(limit: int = 30) -> List[str]:
+    """Fetch list of distinct specimen IDs present in Supabase."""
+    if not is_configured():
+        return []
+    try:
+        readings = fetch_recent_readings(limit=100)
+        seen = set()
+        out = []
+        for r in readings:
+            sid = r.get("specimen_id")
+            if sid and sid not in seen:
+                seen.add(sid)
+                out.append(sid)
+                if len(out) >= limit:
+                    break
+        return out
+    except Exception as exc:
+        logger.debug("Supabase distinct specimens query failed: %s", exc)
         return []
