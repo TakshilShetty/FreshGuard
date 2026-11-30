@@ -247,3 +247,43 @@ def test_dual_box_ingest_fleet_calibration_and_commands():
             msg = json.loads(ws.receive_text())
             assert msg["type"] == "reading"
             assert msg["node_id"] == "BOX-2"
+
+
+def test_egg_and_iot_hardware_ingest():
+    from fastapi.testclient import TestClient
+    from src.server import app
+    from src.produce_profiles import ACTIVE_COMMODITIES, ARCHIVED_COMMODITIES, get_profile, normalize_fruit_type
+
+    assert "egg" in ACTIVE_COMMODITIES
+    assert "banana" in ACTIVE_COMMODITIES
+    assert "tomato" in ACTIVE_COMMODITIES
+    assert "mango" in ARCHIVED_COMMODITIES
+
+    egg_prof = get_profile("egg")
+    assert egg_prof.key == "egg"
+    assert egg_prof.mq135_sensitivity > egg_prof.mq3_sensitivity
+    assert normalize_fruit_type("eggs") == "egg"
+    assert normalize_fruit_type("veggie") == "tomato"
+
+    client = TestClient(app)
+    resp = client.post("/api/ingest", json={
+        "node_id": "BOX-2",
+        "fruit_type": "egg",
+        "gas_raw": 320,
+        "gas_mq135": 650,
+        "temperature_c": 12.0,
+        "humidity_percent": 72.0,
+        "weight_g": 58.4,
+        "color_r": 120,
+        "color_g": 95,
+        "color_b": 60,
+        "color_c": 280,
+        "lux": 150.0,
+        "vibration_count": 2,
+        "vibration_alert": False,
+    })
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["fruit_type"] == "egg"
+    assert data["node_id"] == "BOX-2"
+

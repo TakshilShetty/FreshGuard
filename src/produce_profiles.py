@@ -1,9 +1,12 @@
-"""Multi-fruit biochemical, environmental, and transit-handling profiles.
+"""Multi-commodity biochemical, environmental, and transit-handling profiles.
 
-Supports 5 produce entities for FreshGuard:
-- banana      (climacteric, strong ethanol surge, ~6d @ 25 C)
+Primary active commodities:
+- banana      (Fruit: climacteric, strong ethanol surge & peel pigmentation change, ~6d @ 25 C)
+- egg         (Perishable/Protein: sensitive to H2S/ammonia MQ-135 off-gas, shell cracking & weight loss)
+- tomato      (Vegetable: climacteric/acidic, higher MQ-135 CO2/VOC share & bruise mold, ~7.5d @ 25 C)
+
+Archived commodities (preserved for research & extended testing):
 - mango       (climacteric, high ester/ethanol + humidity sensitivity, ~6.5d @ 25 C)
-- tomato      (climacteric/acidic, higher MQ-135 CO2/VOC share & bruise mold, ~7.5d @ 25 C)
 - apple       (slow climacteric, long shelf life, moderate VOC + bruising, ~14d @ 25 C)
 - strawberry  (non-climacteric, rapid fungal/ethanol decay, ~3d @ 25 C)
 """
@@ -124,22 +127,54 @@ PRODUCE_PROFILES: Dict[str, ProduceProfile] = {
         severe_drop_g=1.8,
         notes="Very short shelf life; high humidity/bruising triggers rapid fungal + ethanol decay.",
     ),
+    "egg": ProduceProfile(
+        key="egg",
+        display_name="Egg",
+        emoji="🥚",
+        fruit_code=5,
+        respiration_type="Perishable / Avian Protein",
+        max_shelf_days=21.0,
+        q10_factor=1.8,
+        optimal_temp_c=(4.0, 15.0),
+        optimal_humidity=(70.0, 80.0),
+        mq3_sensitivity=0.20,
+        mq135_sensitivity=2.40,
+        ripening_ratio_thresh=1.30,
+        spoiled_ratio_thresh=2.20,
+        shock_sensitivity=2.50,
+        severe_drop_g=1.4,
+        notes="High sensitivity to H2S/ammonia (MQ-135). Shell is highly brittle to transit drops; load cell measures moisture transpiration.",
+    ),
 }
 
-SUPPORTED_FRUITS: Tuple[str, ...] = tuple(PRODUCE_PROFILES.keys())
+# Active target commodities for dual-box crate hardware
+ACTIVE_COMMODITIES: Tuple[str, ...] = ("banana", "egg", "tomato")
+
+# Preserved/archived commodities from multi-fruit R&D phase
+ARCHIVED_COMMODITIES: Tuple[str, ...] = ("mango", "apple", "strawberry")
+
+# Retained for existing UI backwards compatibility (no UI changes)
+SUPPORTED_FRUITS: Tuple[str, ...] = ("banana", "mango", "tomato", "apple", "strawberry")
+ALL_COMMODITIES: Tuple[str, ...] = tuple(PRODUCE_PROFILES.keys())
 DEFAULT_FRUIT = "banana"
 
 
 def normalize_fruit_type(fruit_type: str | None) -> str:
-    """Normalize fruit name to a supported key, defaulting to 'banana'."""
+    """Normalize fruit/commodity name to a supported key, defaulting to 'banana'."""
     if not fruit_type:
         return DEFAULT_FRUIT
     cleaned = str(fruit_type).strip().lower()
     aliases = {
         "bananas": "banana",
+        "egg": "egg",
+        "eggs": "egg",
+        "tomato": "tomato",
+        "tomatoes": "tomato",
+        "vegetable": "tomato",
+        "veggie": "tomato",
+        "vegetables": "tomato",
         "mangos": "mango",
         "mangoes": "mango",
-        "tomatoes": "tomato",
         "apples": "apple",
         "strawberries": "strawberry",
     }

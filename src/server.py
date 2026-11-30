@@ -43,10 +43,18 @@ class SensorReadingInput(BaseModel):
     gas_mq135: Optional[float] = Field(None, ge=0, le=4095, description="MQ-135 raw ADC count (0-4095)")
     temperature_c: float = Field(..., description="Ambient temperature in degrees Celsius")
     humidity_percent: float = Field(..., ge=0, le=100, description="Relative humidity percentage (0-100)")
-    fruit_type: Optional[str] = Field(None, description="Produce entity (banana, mango, tomato, apple, strawberry)")
+    fruit_type: Optional[str] = Field(None, description="Produce entity (banana, egg, tomato, etc.)")
     node_id: Optional[str] = Field(None, description="Hardware node/box identifier (e.g. BOX-1, BOX-2)")
     box_id: Optional[str] = Field(None, description="Alias for node_id accepted from legacy firmware")
     specimen_id: Optional[str] = Field(None, description="Specimen batch identifier")
+    weight_g: Optional[float] = Field(None, description="Egg compartment weight in grams from HX711 load cell")
+    color_r: Optional[float] = Field(None, description="TCS34725 Red channel count (Banana compartment)")
+    color_g: Optional[float] = Field(None, description="TCS34725 Green channel count (Banana compartment)")
+    color_b: Optional[float] = Field(None, description="TCS34725 Blue channel count (Banana compartment)")
+    color_c: Optional[float] = Field(None, description="TCS34725 Clear/intensity channel count")
+    lux: Optional[float] = Field(None, description="Ambient illuminance in lux from TCS34725")
+    vibration_count: Optional[int] = Field(None, description="Vibration / shock pulse counter from vibration sensor")
+    vibration_alert: Optional[bool] = Field(None, description="Vibration threshold alert flag")
     accel_x: Optional[float] = None
     accel_y: Optional[float] = None
     accel_z: Optional[float] = None
