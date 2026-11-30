@@ -25,7 +25,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from pymongo import MongoClient
 
-from src import ai_engine, telegram_notifier
+from src import ai_engine, supabase_client, telegram_notifier
 from src.config import API_HOST, API_PORT, DB_NAME, MONGO_URI, READINGS_COLLECTION
 from src.pipeline import (
     MultiPortSerialRunner,
@@ -291,6 +291,7 @@ def get_system_status():
             "readings_collection": READINGS_COLLECTION,
             "total_documents": doc_count,
         },
+        "supabase": supabase_client.get_config(),
         "fleet": {
             "active_nodes": len(hub.get_fleet_status()),
             "calibrations": ai_engine.list_calibrations(),

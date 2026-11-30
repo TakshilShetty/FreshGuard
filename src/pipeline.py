@@ -35,7 +35,7 @@ if hasattr(sys.stdout, "reconfigure"):
 import serial
 from pymongo import MongoClient
 
-from src import ai_engine
+from src import ai_engine, supabase_client
 from src.config import (
     CALIBRATIONS_COLLECTION,
     DB_NAME,
@@ -383,6 +383,12 @@ class IngestionHub:
                     self._nodes_col.update_one({"_id": nid}, {"$set": node_summary}, upsert=True)
             except Exception as exc:
                 logger.warning("MongoDB write failed: %s", exc)
+
+        # Cloud persistence: asynchronously sync to Supabase PostgreSQL
+        if supabase_client.is_configured():
+            supabase_client.sync_reading(document)
+            if nid and node_summary:
+                supabase_client.sync_node(nid, node_summary)
 
         ws_payload = {
             "type": "reading",
