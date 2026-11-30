@@ -66,6 +66,15 @@ FRUIT_VISUALS: Dict[str, FruitVisual] = {
         tagline="Delicate non-climacteric berry needing strict 0–8°C transit",
         monitoring_focus="Rapid humidity/mold guard + 1.8g micro-shock alerts",
     ),
+    "egg": FruitVisual(
+        key="egg",
+        accent_hex="#D97706",
+        blob_bg="#FDE68A",
+        soft_bg="#FEF3C7",
+        badge_tone="amber",
+        tagline="Moisture & H2S/NH3 degradation egg crate",
+        monitoring_focus="HX711 weight loss + MQ-135 H2S/NH3 + shell shock guard",
+    ),
 }
 
 _HARVEST_SVG = (
@@ -136,6 +145,13 @@ _FRUIT_SVGS: Dict[str, str] = {
         '<circle cx="68" cy="70" r="2.6" fill="#FFE793"/><circle cx="60" cy="84" r="2.6" fill="#FFE793"/>'
         '</svg>'
     ),
+    "egg": (
+        '<svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" role="img" aria-hidden="true">'
+        '<path d="M60 22 C44 22, 34 50, 34 74 C34 96, 45 108, 60 108 C75 108, 86 96, 86 74 C86 50, 76 22, 60 22 Z" '
+        'fill="#FFF8E7" stroke="#17140D" stroke-width="6" stroke-linejoin="round"/>'
+        '<path d="M48 44 C44 54, 44 68, 47 78" fill="none" stroke="#FFE4BA" stroke-width="4.5" stroke-linecap="round"/>'
+        '</svg>'
+    ),
 }
 
 _BACKDROP_SLOTS = (
@@ -150,13 +166,14 @@ _BACKDROP_SLOTS = (
 
 def get_fruit_visual(fruit_type: str | None) -> FruitVisual:
     """Return neo-brutalist color/tagline visual tokens for a supported produce type."""
-    return FRUIT_VISUALS[normalize_fruit_type(fruit_type)]
+    key = normalize_fruit_type(fruit_type)
+    return FRUIT_VISUALS.get(key, FRUIT_VISUALS["banana"])
 
 
 def fruit_svg(fruit_type: str | None, width: int = 120) -> str:
     """Return a crisp, self-contained inline SVG artwork string for the requested fruit."""
     key = normalize_fruit_type(fruit_type)
-    raw = _FRUIT_SVGS[key]
+    raw = _FRUIT_SVGS.get(key, _FRUIT_SVGS["banana"])
     return raw.replace("<svg ", f'<svg style="width:{width}px;height:{width}px;flex-shrink:0" ', 1)
 
 

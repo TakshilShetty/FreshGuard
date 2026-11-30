@@ -84,7 +84,7 @@ def detect_esp32_port() -> str | None:
 
 def main() -> None:
     _load_dotenv(HERE / ".env")
-    default_proxy_port = int(os.environ.get("FRESHGUARD_PROXY_PORT", "8080"))
+    default_proxy_port = int(os.environ.get("FRESHGUARD_PROXY_PORT", "8085"))
 
     ap = argparse.ArgumentParser(description="Start FreshGuard Full Stack (Frontend, Backend API, and Hardware Pipeline)")
     ap.add_argument("--port", help="ESP32 serial COM port (e.g. COM5)")

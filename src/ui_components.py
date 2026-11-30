@@ -262,7 +262,7 @@ def render_multi_fruit_matrix(
     by_fruit: dict[str, list[dict]] = {f: [] for f in SUPPORTED_FRUITS}
     for item in fleet_items:
         fk = normalize_fruit_type(item.get("fruit_type"))
-        by_fruit[fk].append(item)
+        by_fruit.setdefault(fk, []).append(item)
 
     active_key = normalize_fruit_type(active_fruit)
     _render(f"""
