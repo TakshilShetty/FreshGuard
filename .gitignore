@@ -19,6 +19,13 @@ Thumbs.db
 *.joblib
 *.pkl
 
+# Secrets & runtime credentials
+.env
+.env.*
+!.env.example
+models/telegram_config.json
+bin/*.exe
+
 # IDE
 .idea/
 .vscode/

@@ -68,10 +68,15 @@ __all__ = [
     "TIMESTAMP_COLUMN",
     "SAMPLE_ID_COLUMN",
     "GAS_COLUMN",
+    "GAS_MQ135_COLUMN",
     "TEMPERATURE_COLUMN",
     "HUMIDITY_COLUMN",
     "SOURCE_COLUMN",
     "LABEL_COLUMN",
+    "FRUIT_COLUMN",
+    "NODE_ID_COLUMN",
+    "BATTERY_COLUMN",
+    "CONN_TYPE_COLUMN",
     "REQUIRED_COLUMNS",
     "OPTIONAL_COLUMNS",
     "KNOWN_COLUMNS",
@@ -95,10 +100,15 @@ __all__ = [
 TIMESTAMP_COLUMN = "timestamp"
 SAMPLE_ID_COLUMN = "sample_id"
 GAS_COLUMN = "gas_raw"
+GAS_MQ135_COLUMN = "gas_mq135"
 TEMPERATURE_COLUMN = "temperature_c"
 HUMIDITY_COLUMN = "humidity_percent"
 SOURCE_COLUMN = "source"
 LABEL_COLUMN = "spoilage_label"
+FRUIT_COLUMN = "fruit_type"
+NODE_ID_COLUMN = "node_id"
+BATTERY_COLUMN = "battery_pct"
+CONN_TYPE_COLUMN = "conn_type"
 
 #: Columns every dataset must contain.
 REQUIRED_COLUMNS: tuple[str, ...] = (TIMESTAMP_COLUMN, GAS_COLUMN)
@@ -109,10 +119,15 @@ OPTIONAL_COLUMNS: tuple[str, ...] = (
     HUMIDITY_COLUMN,
     SOURCE_COLUMN,
     LABEL_COLUMN,
+    GAS_MQ135_COLUMN,
+    FRUIT_COLUMN,
+    NODE_ID_COLUMN,
+    BATTERY_COLUMN,
+    CONN_TYPE_COLUMN,
 )
 KNOWN_COLUMNS: tuple[str, ...] = REQUIRED_COLUMNS + OPTIONAL_COLUMNS
 #: Numeric sensor columns.
-SENSOR_COLUMNS: tuple[str, ...] = (GAS_COLUMN, TEMPERATURE_COLUMN, HUMIDITY_COLUMN)
+SENSOR_COLUMNS: tuple[str, ...] = (GAS_COLUMN, GAS_MQ135_COLUMN, TEMPERATURE_COLUMN, HUMIDITY_COLUMN)
 
 #: ``source`` values (case-insensitive, trimmed) that mark a row as synthetic.
 #: Any value starting with "synthetic" is also treated as synthetic.
@@ -566,20 +581,33 @@ def _numeric_values(df: pd.DataFrame, column: str, out: _Collector) -> pd.Series
 
 
 def _check_gas(df: pd.DataFrame, config: ValidationConfig, out: _Collector) -> None:
-    """gas_raw must be numeric, finite and non-negative (and <= gas_raw_max if set)."""
-    values = _numeric_values(df, GAS_COLUMN, out)
+    """gas_raw and optional gas_mq135 must be numeric, finite and non-negative."""
+    for col in (GAS_COLUMN, GAS_MQ135_COLUMN):
+        values = _numeric_values(df, col, out)
+        if values is None:
+            continue
+        negative = values < 0
+        if negative.any():
+            out.add("error", "negative_gas_reading",
+                    f"Raw gas readings in {col!r} cannot be negative", col, _positions(negative))
+        if col == GAS_COLUMN and config.gas_raw_max is not None:
+            too_high = values > config.gas_raw_max
+            if too_high.any():
+                out.add("error", "gas_reading_above_max",
+                        f"Raw gas readings exceed the configured maximum {config.gas_raw_max:g}",
+                        col, _positions(too_high))
+
+
+def _check_battery(df: pd.DataFrame, out: _Collector) -> None:
+    """Optional battery_pct must lie within 0..100 % inclusive."""
+    values = _numeric_values(df, BATTERY_COLUMN, out)
     if values is None:
         return
-    negative = values < 0
-    if negative.any():
-        out.add("error", "negative_gas_reading",
-                "Raw gas readings cannot be negative", GAS_COLUMN, _positions(negative))
-    if config.gas_raw_max is not None:
-        too_high = values > config.gas_raw_max
-        if too_high.any():
-            out.add("error", "gas_reading_above_max",
-                    f"Raw gas readings exceed the configured maximum {config.gas_raw_max:g}",
-                    GAS_COLUMN, _positions(too_high))
+    outside = (values < 0.0) | (values > 100.0)
+    if outside.any():
+        out.add("error", "battery_out_of_range",
+                "Battery percentage must be between 0 and 100 %", BATTERY_COLUMN,
+                _positions(outside))
 
 
 def _check_temperature(df: pd.DataFrame, config: ValidationConfig, out: _Collector) -> None:
@@ -806,6 +834,7 @@ def validate_sensor_data(
     _check_gas(data, config, out)
     _check_temperature(data, config, out)
     _check_humidity(data, config, out)
+    _check_battery(data, out)
     _check_sample_ids(data, config, out)
     _check_duplicate_rows(data, out)
     _check_labels(data, config, out)

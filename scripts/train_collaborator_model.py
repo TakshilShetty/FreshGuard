@@ -53,7 +53,7 @@ def load_dataset(data_path: str | None = None, excel_path: str | None = None) ->
             df = pd.read_csv(combined)
         else:
             # Fallback to Excel
-            excel = ROOT / "banana_dataset.xlsx"
+            excel = ROOT / "data" / "banana_dataset.xlsx"
             if excel.exists():
                 df = pd.read_excel(excel, sheet_name="Data")
             else:

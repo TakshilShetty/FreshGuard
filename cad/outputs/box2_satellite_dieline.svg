@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="563.40mm" height="612.80mm" viewBox="-142.00 -142.00 563.40 612.80">
+  <title>FreshGuard 11x6x5in Crate - BOX 2 SATELLITE (SENSOR POD + GUARD)</title>
+  <rect x="-142.00" y="-142.00" width="563.40" height="612.80" fill="#FFFDF7" stroke="none"/>
+  <line x1="0.00" y1="328.80" x2="279.40" y2="328.80" stroke="#1B6EF3" stroke-width="0.5" stroke-dasharray="4 3" fill="none"/>
+  <line x1="0.00" y1="176.40" x2="279.40" y2="176.40" stroke="#1B6EF3" stroke-width="0.5" stroke-dasharray="4 3" fill="none"/>
+  <line x1="0.00" y1="328.80" x2="0.00" y2="176.40" stroke="#1B6EF3" stroke-width="0.5" stroke-dasharray="4 3" fill="none"/>
+  <line x1="279.40" y1="328.80" x2="279.40" y2="176.40" stroke="#1B6EF3" stroke-width="0.5" stroke-dasharray="4 3" fill="none"/>
+  <line x1="0.00" y1="49.40" x2="279.40" y2="49.40" stroke="#1B6EF3" stroke-width="0.5" stroke-dasharray="4 3" fill="none"/>
+  <line x1="0.00" y1="-103.00" x2="279.40" y2="-103.00" stroke="#1B6EF3" stroke-width="0.5" stroke-dasharray="4 3" fill="none"/>
+  <line x1="0.00" y1="328.80" x2="-127.00" y2="328.80" stroke="#1B6EF3" stroke-width="0.5" stroke-dasharray="4 3" fill="none"/>
+  <line x1="0.00" y1="176.40" x2="-127.00" y2="176.40" stroke="#1B6EF3" stroke-width="0.5" stroke-dasharray="4 3" fill="none"/>
+  <line x1="279.40" y1="328.80" x2="406.40" y2="328.80" stroke="#1B6EF3" stroke-width="0.5" stroke-dasharray="4 3" fill="none"/>
+  <line x1="279.40" y1="176.40" x2="406.40" y2="176.40" stroke="#1B6EF3" stroke-width="0.5" stroke-dasharray="4 3" fill="none"/>
+  <line x1="-127.00" y1="356.80" x2="0.00" y2="356.80" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="-127.00" y1="356.80" x2="-127.00" y2="148.40" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="-127.00" y1="148.40" x2="0.00" y2="148.40" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="0.00" y1="356.80" x2="0.00" y2="328.80" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="0.00" y1="176.40" x2="0.00" y2="148.40" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="0.00" y1="328.80" x2="0.00" y2="455.80" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="0.00" y1="455.80" x2="279.40" y2="455.80" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="279.40" y1="455.80" x2="279.40" y2="328.80" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="279.40" y1="356.80" x2="406.40" y2="356.80" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="406.40" y1="356.80" x2="406.40" y2="148.40" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="406.40" y1="148.40" x2="279.40" y2="148.40" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="279.40" y1="356.80" x2="279.40" y2="328.80" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="279.40" y1="176.40" x2="279.40" y2="-103.00" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="0.00" y1="148.40" x2="0.00" y2="-103.00" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="279.40" y1="148.40" x2="279.40" y2="-103.00" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="279.40" y1="-103.00" x2="269.40" y2="-127.00" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="269.40" y1="-127.00" x2="10.00" y2="-127.00" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="10.00" y1="-127.00" x2="0.00" y2="-103.00" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="-100.50" y1="260.60" x2="-87.50" y2="260.60" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="-87.50" y1="260.60" x2="-87.50" y2="244.60" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="-87.50" y1="244.60" x2="-100.50" y2="244.60" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="-100.50" y1="244.60" x2="-100.50" y2="260.60" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="-114.00" y1="304.60" x2="-110.00" y2="304.60" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="-110.00" y1="304.60" x2="-110.00" y2="292.60" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="-110.00" y1="292.60" x2="-114.00" y2="292.60" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="-114.00" y1="292.60" x2="-114.00" y2="304.60" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="-114.00" y1="212.60" x2="-110.00" y2="212.60" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="-110.00" y1="212.60" x2="-110.00" y2="200.60" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="-110.00" y1="200.60" x2="-114.00" y2="200.60" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="-114.00" y1="200.60" x2="-114.00" y2="212.60" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="28.00" y1="433.80" x2="68.00" y2="433.80" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="68.00" y1="433.80" x2="68.00" y2="425.80" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="68.00" y1="425.80" x2="28.00" y2="425.80" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="28.00" y1="425.80" x2="28.00" y2="433.80" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="90.00" y1="433.80" x2="130.00" y2="433.80" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="130.00" y1="433.80" x2="130.00" y2="425.80" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="130.00" y1="425.80" x2="90.00" y2="425.80" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="90.00" y1="425.80" x2="90.00" y2="433.80" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="152.00" y1="433.80" x2="192.00" y2="433.80" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="192.00" y1="433.80" x2="192.00" y2="425.80" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="192.00" y1="425.80" x2="152.00" y2="425.80" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="152.00" y1="425.80" x2="152.00" y2="433.80" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="214.00" y1="433.80" x2="254.00" y2="433.80" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="254.00" y1="433.80" x2="254.00" y2="425.80" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="254.00" y1="425.80" x2="214.00" y2="425.80" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="214.00" y1="425.80" x2="214.00" y2="433.80" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="28.00" y1="79.40" x2="68.00" y2="79.40" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="68.00" y1="79.40" x2="68.00" y2="71.40" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="68.00" y1="71.40" x2="28.00" y2="71.40" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="28.00" y1="71.40" x2="28.00" y2="79.40" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="90.00" y1="79.40" x2="130.00" y2="79.40" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="130.00" y1="79.40" x2="130.00" y2="71.40" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="130.00" y1="71.40" x2="90.00" y2="71.40" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="90.00" y1="71.40" x2="90.00" y2="79.40" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="152.00" y1="79.40" x2="192.00" y2="79.40" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="192.00" y1="79.40" x2="192.00" y2="71.40" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="192.00" y1="71.40" x2="152.00" y2="71.40" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="152.00" y1="71.40" x2="152.00" y2="79.40" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="214.00" y1="79.40" x2="254.00" y2="79.40" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="254.00" y1="79.40" x2="254.00" y2="71.40" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="254.00" y1="71.40" x2="214.00" y2="71.40" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="214.00" y1="71.40" x2="214.00" y2="79.40" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="-26.00" y1="310.80" x2="-12.00" y2="310.80" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="-12.00" y1="310.80" x2="-12.00" y2="292.80" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="-12.00" y1="292.80" x2="-26.00" y2="292.80" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <line x1="-26.00" y1="292.80" x2="-26.00" y2="310.80" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <circle cx="-94.00" cy="282.60" r="9.00" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <circle cx="-94.00" cy="222.60" r="9.00" stroke="#D92B2B" stroke-width="0.6" fill="none"/>
+  <text x="-104.00" y="296.60" font-family="monospace" font-size="3.0" fill="#17140D">MQ-3 (18mm)</text>
+  <text x="-106.00" y="241.60" font-family="monospace" font-size="3.0" fill="#17140D">DHT22</text>
+  <text x="-106.00" y="210.60" font-family="monospace" font-size="3.0" fill="#17140D">MQ-135 (18mm)</text>
+  <text x="-116.00" y="196.60" font-family="monospace" font-size="3.2" fill="#17140D">GUARD TABS</text>
+  <text x="-34.00" y="317.80" font-family="monospace" font-size="3.2" fill="#17140D">8-WIRE UMBILICAL IN</text>
+  <text x="12.00" y="236.60" font-family="monospace" font-size="4.8" fill="#17140D">BOX 2 SATELLITE (SENSOR POD + GUARD)</text>
+  <text x="12.00" y="245.60" font-family="monospace" font-size="4.0" fill="#17140D">FRUIT CHAMBER ONLY: 11" x 6" x 5" (279.4 x 152.4 x 127.0 mm)</text>
+  <text x="12.00" y="254.60" font-family="monospace" font-size="3.6" fill="#17140D">NO ELECTRONICS INSIDE CHAMBER — GUARDED SENSOR HEADS @ Z=94mm</text>
+  <text x="12.00" y="-26.80" font-family="monospace" font-size="4.6" fill="#17140D">TOP HINGED LID (SCORE &amp; TUCK)</text>
+</svg>

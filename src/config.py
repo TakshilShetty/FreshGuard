@@ -15,11 +15,18 @@ OUTPUTS_DIR = PROJECT_ROOT / "outputs"
 MONGO_URI = os.environ.get("MONGO_URI", "mongodb://localhost:27017")
 DB_NAME = os.environ.get("MONGO_DB", "freshguard")
 READINGS_COLLECTION = "readings"
+NODES_COLLECTION = "nodes"
+CALIBRATIONS_COLLECTION = "calibrations"
 
 # Web dashboard & network defaults
 PORT = int(os.environ.get("PORT", "5000"))
+API_HOST = os.environ.get("API_HOST", "0.0.0.0")
+API_PORT = int(os.environ.get("API_PORT", "8000"))
 MDNS_NAME = "freshguard"
 
-# Hardware / serial defaults
+# Hardware / serial & multi-entity defaults
 DEFAULT_BAUD = int(os.environ.get("SERIAL_BAUD", "115200"))
 DEFAULT_SPECIMEN = "BANANA-LIVE"
+DEFAULT_NODE_ID = "BOX-1"
+DEFAULT_FRUIT = "banana"
+SUPPORTED_FRUITS = ("banana", "mango", "tomato", "apple", "strawberry")

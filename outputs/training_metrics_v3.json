@@ -1,0 +1,64 @@
+{
+  "version": "3.0.0",
+  "features": [
+    "gas_mq3_norm",
+    "gas_mq135_norm",
+    "gas_cross_ratio",
+    "temperature_c",
+    "humidity_percent",
+    "cumulative_bruise_load",
+    "fruit_code"
+  ],
+  "supported_fruits": [
+    "banana",
+    "mango",
+    "tomato",
+    "apple",
+    "strawberry"
+  ],
+  "total_readings": 9920,
+  "total_samples": 180,
+  "origins": {
+    "external_banana": 5120,
+    "physics_sim_v3": 4800
+  },
+  "classifier_cv_accuracy": 0.8744,
+  "shelf_life_mae_days": 0.541,
+  "shelf_life_rmse_days": 0.863,
+  "per_fruit": {
+    "banana": {
+      "samples": 6080,
+      "cv_accuracy": 0.8992,
+      "shelf_life_mae_days": 0.596
+    },
+    "mango": {
+      "samples": 960,
+      "cv_accuracy": 0.8135,
+      "shelf_life_mae_days": 0.416
+    },
+    "tomato": {
+      "samples": 960,
+      "cv_accuracy": 0.8354,
+      "shelf_life_mae_days": 0.363
+    },
+    "apple": {
+      "samples": 960,
+      "cv_accuracy": 0.8448,
+      "shelf_life_mae_days": 0.807
+    },
+    "strawberry": {
+      "samples": 960,
+      "cv_accuracy": 0.8469,
+      "shelf_life_mae_days": 0.225
+    }
+  },
+  "feature_importances": {
+    "gas_mq3_norm": 0.3913,
+    "gas_mq135_norm": 0.3726,
+    "gas_cross_ratio": 0.0919,
+    "temperature_c": 0.0496,
+    "humidity_percent": 0.0426,
+    "cumulative_bruise_load": 0.0271,
+    "fruit_code": 0.0248
+  }
+}

@@ -1,0 +1,25 @@
+# FreshGuard Unified Reverse Proxy (Single origin for Cloudflare Tunnel & LAN)
+# Serves both Streamlit Dashboard (port 5000) and FastAPI Backend (port 8000) on one port.
+{
+	admin off
+}
+
+:{$FRESHGUARD_PROXY_PORT:8080} {
+	encode gzip zstd
+
+	handle /api/* {
+		reverse_proxy 127.0.0.1:8000
+	}
+	handle /docs* {
+		reverse_proxy 127.0.0.1:8000
+	}
+	handle /openapi.json {
+		reverse_proxy 127.0.0.1:8000
+	}
+	handle /ws/* {
+		reverse_proxy 127.0.0.1:8000
+	}
+	handle {
+		reverse_proxy 127.0.0.1:5000
+	}
+}

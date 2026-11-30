@@ -1,0 +1,12 @@
+# Cloudflare Tunnel configuration for FreshGuard on xqv91.shop
+# Copy to tunnel-config.yml (or ~/.cloudflared/config.yml) and fill in <TUNNEL-UUID>.
+
+tunnel: <TUNNEL-UUID>
+credentials-file: C:\Users\divye\.cloudflared\<TUNNEL-UUID>.json
+
+ingress:
+  - hostname: freshguard.xqv91.shop
+    service: http://127.0.0.1:8080
+    originRequest:
+      noTLSVerify: false
+  - service: http_status:404
