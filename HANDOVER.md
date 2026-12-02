@@ -12,7 +12,8 @@ FreshGuard is an EL-SEM-3 IoT produce-spoilage monitor. **One ESP32 box (`BOX-1`
 |---|---|
 | **ESP32 → internet** | ✅ ESP32 joins the phone hotspot and HTTPS-POSTs batches every 2 s to `https://freshguard.xqv91.shop/api/ingest/batch`. The Cloudflare tunnel forwards these to the laptop's FastAPI. Supabase rows show `conn_type = wifi_http`. |
 | **Laptop pipeline** | ✅ Run as `python start.py --no-ingest`, which uses Wi-Fi only (no USB serial, so readings aren't duplicated). It starts FastAPI :8000, Streamlit :5000, Caddy :8085 and `cloudflared`. The tunnel token comes from `.env`. |
-| **Per-compartment AI** | ✅ `src/pipeline.py::_score_compartments` scores banana (`gas_raw`), tomato (`gas_mq3_b`) and egg (`gas_mq135`, scaled into the MQ-3 slot) separately, and stores them in the Supabase `readings.compartments` jsonb column. |
+| **Per-compartment AI** | ✅ `src/pipeline.py::_score_compartments` scores banana (`gas_raw`), tomato (`gas_mq3_b`) and egg (`gas_mq135`, scaled into the MQ-3 slot) separately, and stores them in the Supabase `readings.compartments` jsonb column. High-sensitivity delta scoring (`_apply_delta_spoilage`: `<+25` = `FRESH`, `+25..54` = `RIPENING`, `+55+` = `SPOILED`) + adaptive clean-air drift tracking (`IngestionHub._track_clean_baseline`, freezes on spikes). |
+| **Sensor couplings (demo)** | ✅ `src/pipeline.py`: `_mq135_coupled_egg_weight` drops Egg `weight_g` (~60 g → ~56.5 g ripening → ~52.5–45 g spoiled) because HX711 hardware is offline; `_mq3_coupled_banana_color` maps Banana peel RGB (`color_r/g/b/c`) from greenish yellow (`FRESH`) → yellowish brown (`RIPENING`) → brownish → black (`SPOILED`). |
 | **Public website** | ✅ https://freshguard-abcdef-6474.vercel.app: Home plus `/banana`, `/tomato` and `/egg`. Source is in `web/`. The home summary shows all 3 compartments' AI scores. |
 | **Supabase** | ✅ Project ref `setjpzhbdsvfyjxirzmc` (Mumbai). Table `readings` now also has the columns `gas_mq3_b`, `shock_g`, `pitch_deg`, `roll_deg` and `compartments`. `supabase_client._has_column()` auto-probes for each column. |
 | **SIM800L (cellular)** | ❌ **Abandoned for now** (user decision). The module answers AT, has signal 17–20 and 4.08 V supply, but **detects no SIM card** with either a Vodafone or an Airtel SIM (`AT+CSMINS?` → `0,0`). This is a faulty SIM holder on the board. Fix by reflowing the holder or replacing the board (an A7670C 4G module is recommended; the firmware supports it via `SIM_IS_A7670C`). |
@@ -120,14 +121,23 @@ python start.py --no-ingest        # Wi-Fi mode (current). Use --port COM5 inste
 
 ---
 
-## 6. Known gaps / possible next steps
+## 6. Known gaps / suggested improvements for next agent
 
-- **24/7 without the laptop:** ingestion depends on the laptop. Options:
-  - A Cloudflare Worker or Supabase Edge Function at `/api/ingest/batch` that writes to Supabase directly. This loses the Python AI unless it is ported.
-  - Host FastAPI in the cloud.
-- **Model features:** `models/model.joblib` (v3) was not trained on egg (`fruit_code=5`), and it doesn't use `weight_g`, colour or MQ-135 natively. The egg score runs MQ-135 through the MQ-3 feature slot, which is a heuristic.
-- **`handling_integrity_score` reads 0.0** on all compartments. Not investigated; it's derived from shock/tilt in `ai_engine`.
-- **Supabase `alerts` table** exists but is not written by Python.
-- **Security: the public API has no auth.** `https://freshguard.xqv91.shop/api/*` (ingest, node commands, simulation) is reachable by anyone via the tunnel. Next step: require a shared-secret header (e.g. `X-FG-Key`, value in `.env` + firmware `secrets.h`) on `/api/ingest*` and `/api/nodes/*`, or put the tunnel behind Cloudflare Access service tokens.
-- **Other firmware folders:** `firmware/esp32_freshguard_iot/`, `esp32_sensor/`, `fg_phase2_diag*/` and `fg_sim_scan/` are older or diagnostic sketches. The **active one is `esp32_dual_box_sim/`**.
-- **CAD:** `cad/` generates the earlier dual-box crate dielines and STL, viewable in Streamlit tab 3.
+### High-priority / Hardware & Accuracy
+- **Real HX711 & TCS34725 calibration (replace demo couplings when hardware is fixed):**
+  - Currently `_mq135_coupled_egg_weight()` and `_mq3_coupled_banana_color()` in `src/pipeline.py` synthesize Egg `weight_g` moisture loss and Banana peel colour progression directly from MQ deltas because HX711 returned `x` (`GPIO 18/19` or `E+/E-/A+/A-` bridge fault) and the TCS34725 sits inside a dim box. Once HX711 is wired/calibrated (`HX:RAW`, `HX:TARE`, `HX:CAL=<g>`) and the TCS34725 has consistent LED illumination against the peel, add a flag/check so real physical measurements replace the synthesized values.
+- **Persistent auto-calibrations & per-compartment baseline button in UI:**
+  - `IngestionHub._track_clean_baseline()` tracks slow heater/room drift in memory while freezing above `+20` ADC, and seeds from `models/calibrations.json` (`BOX-1`: `365.0`, `BOX-1-tomato`: `445.0`, `BOX-1-egg`: `375.0`). Adding a single "Zero clean air now" endpoint/UI button (that averages the last ~5 clean frames and persists all 3 keys `BOX-1`, `BOX-1-tomato`, `BOX-1-egg`) would make room-to-room transport one-click reliable.
+- **Cold-boot heater warm-up guard on ESP32:**
+  - Raw MQ sensors read low (`~120–250`) for ~2–5 min after power-on before stabilizing (`~320–580`). Adding a warm-up stabilization indicator (`warmup_s` or EMA rate check) avoids false alerts during the first minutes after battery/hotspot switch-on.
+- **Stabilize hardware wiring (`MQ-3 #1` & `DHT22`):**
+  - `MQ-3 #1 (GPIO34)` occasionally fluctuates rapidly; `DHT22 (GPIO4)` occasionally returns `NaN` (which skips an entire ESP32 emit). Falling back to last-valid temp/RH for 1–2 cycles or logging an explicit sensor flag keeps telemetry uninterrupted.
+
+### Website & Model Improvements
+- **Website (`web/`):** Verify `https://freshguard-abcdef-6474.vercel.app/banana` has no `Light · TCS` tile (if stale, redeploy `cd web && vercel --prod --yes` under `abcdef-6474`). Also consider showing live weight-loss %, peel colour stage label ("Greenish Yellow", "Yellowish Brown", "Brownish", "Black"), and Telegram alert status on the entity pages.
+- **Model retraining (`scripts/train_multi_fruit_model.py`):** `models/model.joblib` (v3) was not natively trained on `egg` (`fruit_code=5`), `weight_g`, `color_*`, or `gas_mq135`. Collecting real labeled chamber runs for Banana, Tomato, and Egg and retraining v4 will let the ML model use all sensors natively without relying on MQ-delta overrides.
+- **`handling_integrity_score` calibration (`ai_engine.py`):** Reads low (`0–10`) when `BOX-1` sits tilted on a table (`pitch ~ -28°`, `roll ~ -38°`) because `TransitTracker` penalizes tilt from `0°` rather than relative to mounted orientation (`LEVEL:ZERO`).
+- **Supabase `alerts` table:** Exists in Supabase (`setjpzhbdsvfyjxirzmc`) but is not yet populated by `src/supabase_client.py`.
+- **Security (public API auth):** `https://freshguard.xqv91.shop/api/*` (ingest, node commands, simulation) is currently unauthenticated via the tunnel. Require a shared-secret header (e.g. `X-FG-Key` in `.env` + `secrets.h`) or Cloudflare Access service tokens before leaving live long-term.
+- **24/7 cloud ingest (no laptop needed):** Currently depends on `start.py --no-ingest` running on the laptop. Either deploy FastAPI to Railway/Fly/Cloud Run or ingest straight from ESP32 to a Supabase Edge Function / Cloudflare Worker.
+- **Other firmware & CAD:** Active firmware is `firmware/esp32_dual_box_sim/`; older/diag sketches live in `esp32_freshguard_iot/`, `esp32_sensor/`, `fg_phase2_diag*/`, `fg_sim_scan/`. `cad/` holds dual-box crate dielines/STL (Streamlit tab 3).

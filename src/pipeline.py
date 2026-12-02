@@ -111,46 +111,54 @@ _COMPARTMENT_KEYS = ("label", "risk_score", "risk_level", "shelf_life_days", "bi
 
 
 def _apply_delta_spoilage(res: Dict[str, Any], gas: float, baseline: Optional[float]) -> Dict[str, Any]:
-    """Ensure +100..200 ADC above a calibrated clean-air baseline reliably flags ripening/rotten."""
+    """High-sensitivity MQ delta scoring: clean (<+25)=FRESH, +25..54=RIPENING, +55+=SPOILED."""
     if baseline is None:
         return res
     delta = gas - baseline
-    if delta < 70:
-        return res
     out = dict(res)
-    if delta >= 120:
-        risk = max(float(out.get("risk_score") or 0.0), min(98.0, 75.0 + (delta - 120.0) * 0.12))
+    if delta >= 55.0:
+        risk = max(float(out.get("risk_score") or 0.0), min(98.0, 75.0 + (delta - 55.0) * 0.15))
         out["label"] = "SPOILED"
         out["risk_level"] = "HIGH"
         out["risk_score"] = round(risk, 1)
         out["bio_freshness_score"] = round(min(float(out.get("bio_freshness_score") or 100.0), max(2.0, 100.0 - risk)), 1)
         out["shelf_life_days"] = round(min(float(out.get("shelf_life_days") or 0.5), 0.4), 2)
-    else:
-        risk = max(float(out.get("risk_score") or 0.0), min(68.0, 45.0 + (delta - 70.0) * 0.45))
+    elif delta >= 25.0:
+        risk = max(float(out.get("risk_score") or 0.0), min(68.0, 45.0 + (delta - 25.0) * (23.0 / 30.0)))
         if out.get("label") == "FRESH":
             out["label"] = "RIPENING"
         if out.get("risk_level") == "LOW":
             out["risk_level"] = "MEDIUM"
         out["risk_score"] = round(risk, 1)
         out["bio_freshness_score"] = round(min(float(out.get("bio_freshness_score") or 100.0), max(32.0, 100.0 - risk)), 1)
+    else:
+        risk = round(min(float(out.get("risk_score") or 18.0), max(4.0, 5.0 + max(0.0, delta) * 0.45)), 1)
+        out["label"] = "FRESH"
+        out["risk_level"] = "LOW"
+        out["risk_score"] = risk
+        out["bio_freshness_score"] = round(max(float(out.get("bio_freshness_score") or 80.0), 100.0 - risk), 1)
+        out["shelf_life_days"] = round(max(float(out.get("shelf_life_days") or 3.5), 3.0), 2)
     return out
 
 
 def _score_compartments(raw: Dict[str, Any], sid: str, nid: str, box_fruit: str,
-                        box_result: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+                        box_result: Dict[str, Any],
+                        baseline_overrides: Optional[Dict[str, Optional[float]]] = None) -> Dict[str, Dict[str, Any]]:
     """AI-score every compartment from its own gas sensor; temp/humidity/IMU are shared.
 
     Each compartment uses its own node calibration key (`<nid>-<fruit>`) so Tomato/Egg
     baselines never collide with Banana's `BOX-1` baseline.
     """
     out: Dict[str, Dict[str, Any]] = {}
+    overrides = baseline_overrides or {}
     for fruit, key, is_mq135 in COMPARTMENT_GAS:
         if raw.get(key) is None:
             continue
         gas = float(raw[key])
         if fruit == box_fruit:
             cal = ai_engine.get_node_calibration(nid, sid)
-            res = _apply_delta_spoilage(box_result, gas, cal.get("baseline_mq3"))
+            baseline = overrides.get(fruit, cal.get("baseline_mq3"))
+            res = _apply_delta_spoilage(box_result, gas, baseline)
         else:
             comp_nid = f"{nid}-{fruit}"
             cal = ai_engine.get_node_calibration(comp_nid)
@@ -161,7 +169,8 @@ def _score_compartments(raw: Dict[str, Any], sid: str, nid: str, box_fruit: str,
                 sample["gas_raw"] = gas * ai_engine.DEFAULT_BASELINE_MQ3 / ai_engine.DEFAULT_BASELINE_MQ135
             try:
                 res = ai_engine.predict_sample(sample)
-                baseline = cal.get("baseline_mq135") if is_mq135 else cal.get("baseline_mq3")
+                default_base = cal.get("baseline_mq135") if is_mq135 else cal.get("baseline_mq3")
+                baseline = overrides.get(fruit, default_base)
                 res = _apply_delta_spoilage(res, gas, baseline)
             except Exception as exc:  # one compartment failing must not drop the reading
                 logger.warning("Compartment %s scoring failed: %s", fruit, exc)
@@ -259,6 +268,9 @@ class IngestionHub:
         self._fleet_latest: Dict[str, Dict[str, Any]] = {}
         self._node_fruits: Dict[str, str] = {}
         self._command_queues: Dict[str, queue.Queue[str]] = {}
+        self._live_baselines: Dict[str, float] = {}
+        self._boot_samples: Dict[str, List[float]] = {}
+        self._manual_cal_nodes: set[str] = set()
 
         self._mongo_client: Optional[MongoClient] = None
         self._readings_col = None
@@ -283,6 +295,33 @@ class IngestionHub:
             self._processed_col = None
             self._nodes_col = None
             self._calibrations_col = None
+
+    def _track_clean_baseline(
+        self, node_id: str, fruit: str, cal_baseline: Optional[float], gas: float
+    ) -> Optional[float]:
+        """Adaptive clean-air baseline for BOX-1 that tracks thermal drift but freezes on spikes."""
+        if cal_baseline is None or node_id != "BOX-1" or node_id in self._manual_cal_nodes:
+            return cal_baseline
+        key = f"{node_id}:{fruit}"
+        if key not in self._live_baselines:
+            buf = self._boot_samples.setdefault(key, [])
+            buf.append(gas)
+            if len(buf) >= 4:
+                if max(buf) - min(buf) <= 25.0:
+                    self._live_baselines[key] = round(sum(buf) / len(buf), 1)
+                else:
+                    self._live_baselines[key] = float(cal_baseline)
+            else:
+                return min(float(cal_baseline), gas)
+        base = self._live_baselines[key]
+        delta = gas - base
+        if delta < 0.0:
+            base = max(120.0, base * 0.78 + gas * 0.22)
+        elif delta < 20.0:
+            base = base * 0.96 + gas * 0.04
+        # When delta >= 20.0 (approaching/in RIPENING or SPOILED), freeze baseline so spikes stay flagged.
+        self._live_baselines[key] = base
+        return base
 
     def set_node_fruit(self, node_id: str, fruit_type: str) -> str:
         norm = normalize_fruit_type(fruit_type)
@@ -334,6 +373,13 @@ class IngestionHub:
                 baseline_mq135=baseline_mq135,
                 fruit_type=fruit_type,
             )
+            self._manual_cal_nodes.add(node_id)
+            for k in list(self._live_baselines):
+                if k.startswith(f"{node_id}:"):
+                    self._live_baselines.pop(k, None)
+            for k in list(self._boot_samples):
+                if k.startswith(f"{node_id}:"):
+                    self._boot_samples.pop(k, None)
 
         if self._calibrations_col is not None:
             try:
@@ -425,9 +471,24 @@ class IngestionHub:
         ai_input["fruit_type"] = ftype
         ai_result = ai_engine.predict_sample(ai_input)
         box_cal = ai_engine.get_node_calibration(nid, sid)
+        baseline_overrides: Dict[str, Optional[float]] = {}
+        with self._lock:
+            for fruit, key, is_mq135 in COMPARTMENT_GAS:
+                if raw_reading.get(key) is None:
+                    continue
+                gas_val = float(raw_reading[key])
+                if fruit == ftype:
+                    raw_b = box_cal.get("baseline_mq3")
+                else:
+                    comp_cal = ai_engine.get_node_calibration(f"{nid}-{fruit}")
+                    raw_b = comp_cal.get("baseline_mq135") if is_mq135 else comp_cal.get("baseline_mq3")
+                baseline_overrides[fruit] = self._track_clean_baseline(nid, fruit, raw_b, gas_val)
+
         if raw_reading.get("gas_raw") is not None:
-            ai_result = _apply_delta_spoilage(ai_result, float(raw_reading["gas_raw"]), box_cal.get("baseline_mq3"))
-        compartments = _score_compartments(raw_reading, sid, nid, ftype, ai_result)
+            ai_result = _apply_delta_spoilage(
+                ai_result, float(raw_reading["gas_raw"]), baseline_overrides.get(ftype, box_cal.get("baseline_mq3"))
+            )
+        compartments = _score_compartments(raw_reading, sid, nid, ftype, ai_result, baseline_overrides)
 
         source_val = str(raw_reading.get("source") or SOURCE_LABEL)
         document: Dict[str, Any] = {
@@ -476,14 +537,14 @@ class IngestionHub:
             document["weight_g"] = _mq135_coupled_egg_weight(
                 float(document["weight_g"]),
                 float(document["gas_mq135"]),
-                egg_cal.get("baseline_mq135"),
+                baseline_overrides.get("egg", egg_cal.get("baseline_mq135")),
                 compartments.get("egg"),
             )
 
         if nid == "BOX-1" and document.get("color_c") is not None and document.get("gas_raw") is not None:
             cr, cg, cb, cc = _mq3_coupled_banana_color(
                 float(document["gas_raw"]),
-                box_cal.get("baseline_mq3"),
+                baseline_overrides.get("banana", box_cal.get("baseline_mq3")),
                 compartments.get("banana") or ai_result,
                 document.get("color_c"),
             )

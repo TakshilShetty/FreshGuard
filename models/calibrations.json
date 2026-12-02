@@ -1,20 +1,20 @@
 {
   "BOX-1": {
-    "baseline_mq3": 850.0,
+    "baseline_mq3": 365.0,
     "fruit_type": "banana",
-    "updated_at": "2026-12-02T23:25:00",
-    "baseline_mq135": 265.0
+    "updated_at": "2026-12-03T01:18:00",
+    "baseline_mq135": 375.0
   },
   "BOX-1-tomato": {
-    "baseline_mq3": 280.0,
+    "baseline_mq3": 445.0,
     "fruit_type": "tomato",
-    "updated_at": "2026-12-02T23:25:00"
+    "updated_at": "2026-12-03T01:18:00"
   },
   "BOX-1-egg": {
-    "baseline_mq3": 277.0,
-    "baseline_mq135": 265.0,
+    "baseline_mq3": 391.7,
+    "baseline_mq135": 375.0,
     "fruit_type": "egg",
-    "updated_at": "2026-12-02T23:25:00"
+    "updated_at": "2026-12-03T01:18:00"
   },
   "BANANA-LIVE": {
     "baseline_mq3": 2201.5,
