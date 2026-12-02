@@ -92,7 +92,7 @@ def main() -> None:
     ap.add_argument("--specimen", default=DEFAULT_SPECIMEN, help=f"Specimen label (default: {DEFAULT_SPECIMEN})")
     ap.add_argument("--no-ingest", action="store_true", help="Do not start serial ingestion pipeline")
     ap.add_argument("--no-api", action="store_true", help="Do not start FastAPI backend server")
-    ap.add_argument("--simulate", action="store_true", help="Also run built-in 5-fruit transit simulator")
+    ap.add_argument("--simulate", action="store_true", help="Also run built-in banana/tomato/egg transit simulator")
     ap.add_argument("--proxy-port", type=int, default=default_proxy_port, help=f"Unified Caddy proxy port (default: {default_proxy_port})")
     ap.add_argument("--tunnel", action="store_true", help="Expose unified proxy via Cloudflare Tunnel (cloudflared)")
     ap.add_argument("--tunnel-token", default="", help="Cloudflare Tunnel token (defaults to CLOUDFLARE_TUNNEL_TOKEN env)")

@@ -26,6 +26,7 @@ import pandas as pd
 
 from src.produce_profiles import (
     DEFAULT_FRUIT,
+    SUPPORTED_FRUITS,
     ProduceProfile,
     get_profile,
     normalize_fruit_type,
@@ -102,6 +103,7 @@ def set_node_calibration(
     baseline_mq3: Optional[float] = None,
     baseline_mq135: Optional[float] = None,
     fruit_type: Optional[str] = None,
+    offset_mq3: Optional[float] = None,
     persist: bool = True,
 ) -> Dict[str, Any]:
     """Store clean-air baseline ADC values and/or assigned fruit_type for a node/specimen."""
@@ -112,6 +114,8 @@ def set_node_calibration(
             existing["baseline_mq3"] = round(float(baseline_mq3), 2)
         if baseline_mq135 is not None and baseline_mq135 > 10:
             existing["baseline_mq135"] = round(float(baseline_mq135), 2)
+        if offset_mq3 is not None:
+            existing["offset_mq3"] = round(float(offset_mq3), 2)
         if fruit_type is not None:
             existing["fruit_type"] = normalize_fruit_type(fruit_type)
         existing["updated_at"] = datetime.now().isoformat()
@@ -825,7 +829,7 @@ def predict_sample(sample: Dict[str, Any], track_state: bool = True) -> Dict[str
     raw_fruit = sample.get("fruit_type") or cal.get("fruit_type")
     if not raw_fruit and specimen_id:
         prefix = specimen_id.split("-")[0].lower()
-        if prefix in ("banana", "mango", "tomato", "apple", "strawberry"):
+        if prefix in SUPPORTED_FRUITS:
             raw_fruit = prefix
     fruit_type = normalize_fruit_type(raw_fruit)
     profile = get_profile(fruit_type)

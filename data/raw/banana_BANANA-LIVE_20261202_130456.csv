@@ -1,0 +1,7 @@
+timestamp,sample_id,specimen_id,gas_raw,temperature_c,humidity_percent,source,fruit_type,node_id,accel_x,accel_y,accel_z,shock_g,pitch_deg,roll_deg,gyro_x,gyro_y,gyro_z,conn_type
+2026-12-02 13:04:46,BANANA-LIVE-20261202130446-0000,BANANA-LIVE,3342,29.5,57.0,esp32_mq3,banana,BOX-1,-0.62,-0.47,-0.6,1.0,39.0,-141.6,-1.6,3.57,1.02,usb_serial
+2026-12-02 13:04:48,BANANA-LIVE-20261202130448-0001,BANANA-LIVE,3345,29.6,56.9,esp32_mq3,banana,BOX-1,-0.62,-0.47,-0.59,1.0,39.2,-141.5,-1.54,3.69,1.07,usb_serial
+2026-12-02 13:04:50,BANANA-LIVE-20261202130450-0002,BANANA-LIVE,3344,29.5,56.9,esp32_mq3,banana,BOX-1,-0.62,-0.48,-0.6,1.0,39.0,-141.5,-1.4,3.74,1.1,usb_serial
+2026-12-02 13:04:52,BANANA-LIVE-20261202130452-0003,BANANA-LIVE,3344,29.5,57.0,esp32_mq3,banana,BOX-1,-0.62,-0.48,-0.6,1.0,39.2,-141.6,-1.57,3.76,1.25,usb_serial
+2026-12-02 13:04:54,BANANA-LIVE-20261202130454-0004,BANANA-LIVE,3343,29.6,57.1,esp32_mq3,banana,BOX-1,-0.62,-0.47,-0.6,1.0,39.2,-141.8,-1.85,3.22,1.02,usb_serial
+2026-12-02 13:04:56,BANANA-LIVE-20261202130456-0005,BANANA-LIVE,3347,29.5,57.1,esp32_mq3,banana,BOX-1,-0.62,-0.47,-0.6,1.0,39.1,-141.6,-1.44,3.76,1.45,usb_serial

@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FreshGuard — Live Produce Freshness</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="spore_watch.css">
+<style>
+body{margin:0;background:var(--cream);color:var(--ink);font-family:var(--sans)}
+.wrap{position:relative;z-index:2;max-width:1300px;margin:0 auto;padding:1.1rem 1.6rem 3rem;display:grid;gap:1.1rem}
+.g{display:grid;gap:1rem}.g3{grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}
+.sw-panel{height:auto}.sw-panel:hover{transform:none;box-shadow:var(--sh)}
+.hbar{height:11px;border:2px solid var(--ink);border-radius:999px;background:var(--ivory);overflow:hidden;margin:.3rem 0 .7rem}.hbar i{display:block;height:100%}
+.big{font-family:var(--display);font-weight:800;font-size:2.6rem;line-height:1;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+</style></head><body>
+<div class="fg-bg-flow" id="bg" aria-hidden="true"></div>
+<div class="wrap">
+ <header id="header"></header>
+ <section class="sw-panel" id="home-hero"><div class="sw-explain">Waiting for the first reading from BOX-1…</div></section>
+ <section id="compartments" class="g g3" aria-label="Produce compartments"></section>
+ <section aria-label="Shared box environment"><div class="g g3" id="shared-env"></div></section>
+ <section class="sw-panel" id="sw-assess"></section>
+</div>
+<script src="art.js"></script>
+<script src="common.js"></script>
+<script>
+renderBg();
+renderHeader("home");
+
+function renderHome(data){
+ updateStatus(data);
+ if(!data){
+  $("home-hero").innerHTML=`<div class="sw-explain">Waiting for the first reading from BOX-1…</div>`;
+  $("shared-env").innerHTML="";
+  $("sw-assess").innerHTML="";
+  return;
+ }
+ const{nodeId,latest:l,live}=data,k=fk(l.fruit_type),p=FR[k];
+ $("home-hero").innerHTML=`<div class="sw-hero"><div class="sw-hero-left"><div>
+  <div style="display:flex;gap:.45rem;flex-wrap:wrap;align-items:center"><span class="sw-label">BOX // ${esc(nodeId)}</span>${tag(live?"LIVE ESP32":"LAST KNOWN",live?"lime":"amber",true,live)}${tag(connLabel(l),"cyan")}</div>
+  <div class="sw-h1">Produce doesn&rsquo;t spoil in <span class="sw-mark">silence.</span></div>
+  <div class="sw-explain" style="margin-top:.5rem;max-width:36rem">Three compartments inside <b>${esc(nodeId)}</b>: Banana (MQ-3 #1 + peel colour), Tomato (MQ-3 #2), and Egg (HX711 weight + MQ-135), sharing temperature, humidity, and MPU6050 impact sensing.</div></div>
+  <div class="sw-meta"><div><span class="sw-label">Active box</span><div class="v">${esc(nodeId)}</div></div><div><span class="sw-label">Last update</span><div class="v">${esc(new Date(l.created_at).toLocaleString())}</div></div></div></div>
+  <div class="sw-hero-art" style="background:var(--mustard)" role="img" aria-label="FreshGuard harvest emblem">${sized(ART.harvest,190)}<div class="sw-sim-note">${tag("3 compartments · "+nodeId,"")}</div></div></div>`;
+
+ // Card <a> shells are created once and only their live stats are patched, so hover/click targets never get swapped out mid-interaction.
+ const cards=$("compartments");
+ if(!cards.children.length)cards.innerHTML=Object.keys(FR).map(fkey=>{const v=FR[fkey];
+  return `<a class="fg-entity-card" href="/${fkey}.html" style="--accent:${v.accent};--soft:${v.soft}">
+   <div class="fg-entity-art" style="view-transition-name:art-${fkey}">${sized(ART[fkey],110)}</div>
+   <div class="fg-entity-head"><div class="fg-entity-name">${esc(v.n)}</div><span class="fg-entity-cat">View →</span></div>
+   <div class="fg-entity-tagline">${esc(v.tag)}</div>
+   <div class="fg-entity-stats" data-k="${fkey}"></div>
+   <div class="fg-entity-watch"><span class="sw-label">Focus</span>${esc(v.focus)}</div>
+  </a>`}).join("");
+ for(const fkey of Object.keys(FR)){
+  const v=FR[fkey],[sLabel,sCol,sUnit]=v.sensors[0],val=num(l[sCol]),dec=sCol==="weight_g"?1:0;
+  const valTxt=val==null?"— — —":`${val.toFixed(dec)} ${sUnit}`;
+  const cL=comp(l,fkey)?lbl(comp(l,fkey)):null,statusTag=val==null?tag("Sensor offline","amber"):cL?tag(cL,tone(cL),true):tag("Measured","lime",true);
+  const st=cards.querySelector(`[data-k="${fkey}"]`),html=`<div><span class="sw-label">${esc(sLabel)}</span><b>${esc(valTxt)}</b></div><div>${statusTag}</div>`;
+  if(st._h!==html){st._h=html;st.innerHTML=html}
+  st.parentElement.setAttribute("aria-label",`${v.n} compartment – ${sLabel} ${val==null?"Sensor offline":valTxt}`);
+ }
+
+ renderSharedEnv($("shared-env"),l,p);
+ renderAssessAll($("sw-assess"),l);
+}
+
+poll(async()=>{const data=await fetchLatest();renderHome(data)});
+</script></body></html>

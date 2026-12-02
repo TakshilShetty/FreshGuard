@@ -1,4 +1,4 @@
-"""FreshGuard — Multi-Fruit Spoilage, Transit & Dual-Box UI Components."""
+"""FreshGuard — Banana / Tomato / Egg Spoilage, Transit & Dual-Box UI Components."""
 from __future__ import annotations
 
 import html
@@ -22,7 +22,7 @@ from src.ui_fruits import (
     multi_fruit_background_layer,
 )
 
-MULTI_FRUIT_DESCRIPTOR = "MULTI-FRUIT SPOILAGE, TRANSIT & FLEET INTELLIGENCE"
+MULTI_FRUIT_DESCRIPTOR = "BANANA · TOMATO · EGG SPOILAGE & TRANSIT INTELLIGENCE"
 
 
 # --------------------------------------------------------------------------- #
@@ -146,14 +146,15 @@ def render_header(live: bool = False) -> None:
             <div class="sw-descriptor">{_e(MULTI_FRUIT_DESCRIPTOR)}</div></div></div>
           <nav class="sw-nav" aria-label="Page sections">
             <a href="#sw-fleet">Fleet</a>
-            <a href="#sw-matrix">5-Fruit Matrix</a>
+            <a href="#sw-entities">Entities</a>
+            <a href="#sw-matrix">Matrix</a>
             <a href="#sw-specimen">Crate</a>
             <a href="#sw-assess">AI Risk</a>
             <a href="#sw-obs">Observations</a>
           </nav>
           <div class="sw-hstatus">
             <div class="sw-hcell"><span class="sw-label">Local time</span>{clock}</div>
-            <div class="sw-hcell"><span class="sw-label">Data source</span>{tag("ESP32 live", "lime") if live else tag("5-Fruit Demo / Sim", "cyan")}</div>
+            <div class="sw-hcell"><span class="sw-label">Data source</span>{tag("ESP32 live", "lime") if live else tag("Demo / Sim", "cyan")}</div>
             <div class="sw-demo-badge">{"LIVE" if live else "SIMULATED"}</div>
           </div>
         </div>
@@ -162,7 +163,76 @@ def render_header(live: bool = False) -> None:
 
 
 # --------------------------------------------------------------------------- #
-# 01: Multi-Fruit & Dual-Box Fleet Overview
+# 00: Entity Spotlight — the three monitored entities, front and centre
+# --------------------------------------------------------------------------- #
+def _group_by_entity(fleet_items: Sequence[dict]) -> dict[str, list[dict]]:
+    groups: dict[str, list[dict]] = {f: [] for f in SUPPORTED_FRUITS}
+    for item in fleet_items:
+        groups.setdefault(normalize_fruit_type(item.get("fruit_type")), []).append(item)
+    return groups
+
+
+def _stage_tone(label: str) -> str:
+    return {"FRESH": "lime", "RIPENING": "amber", "SPOILED": "crimson"}.get(label, "cyan")
+
+
+def build_entity_card_html(fkey: str, crates: Sequence[dict], is_active: bool = False) -> str:
+    prof = get_profile(fkey)
+    vis = get_fruit_visual(fkey)
+    primary = crates[0] if crates else None
+    if primary:
+        lbl = str(primary.get("label") or "ACTIVE").upper()
+        state = tag(lbl, _stage_tone(lbl), dot=True)
+        shelf = primary.get("shelf_life_days")
+        rem = f"{float(shelf):.1f}d" if shelf is not None and pd.notna(shelf) else "—"
+    else:
+        state, rem = tag("NO CRATE", "cyan"), "—"
+    n = len(crates)
+    return f"""
+    <div class="fg-entity-card{' active' if is_active else ''}" style="--accent:{vis.accent_hex};--soft:{vis.soft_bg}">
+      <div class="fg-entity-art">{fruit_svg(fkey, 96)}</div>
+      <div class="fg-entity-head">
+        <div class="fg-entity-name">{_e(prof.display_name)}</div>
+        <span class="fg-entity-cat">{_e(vis.category)}</span>
+      </div>
+      <div class="fg-entity-tagline">{_e(vis.tagline)}</div>
+      <div class="fg-entity-state">{state}</div>
+      <div class="fg-entity-stats">
+        <div><span class="sw-label">Shelf left</span><b>{rem}</b><span class="note"> / {prof.max_shelf_days:g}d</span></div>
+        <div><span class="sw-label">Crates</span><b>{n}</b></div>
+      </div>
+      <div class="fg-entity-watch"><span class="sw-label">Watching</span>{_e(vis.monitoring_focus)}</div>
+    </div>
+    """
+
+
+def render_entity_spotlight(fleet_items: Sequence[dict], active_specimen: Optional[str] = None) -> None:
+    """Big Banana / Tomato / Egg cards: the page's centre of attraction, with 1-click inspect."""
+    groups = _group_by_entity(fleet_items)
+    active_fruit = next(
+        (normalize_fruit_type(i.get("fruit_type")) for i in fleet_items if i.get("specimen_id") == active_specimen),
+        None,
+    )
+    _render('<div id="sw-entities"></div>')
+    cols = st.columns(len(SUPPORTED_FRUITS))
+    for col, fkey in zip(cols, SUPPORTED_FRUITS):
+        crates = groups.get(fkey, [])
+        with col:
+            _render(build_entity_card_html(fkey, crates, is_active=fkey == active_fruit))
+            name = get_profile(fkey).display_name
+            if st.button(
+                f"Inspect {name}" if crates else "No crate yet",
+                key=f"spot_{fkey}",
+                disabled=not crates,
+                type="primary" if fkey == active_fruit else "secondary",
+                width="stretch",
+            ):
+                st.session_state["active_specimen"] = str(crates[0].get("specimen_id", ""))
+                st.rerun(scope="app")
+
+
+# --------------------------------------------------------------------------- #
+# 01: Crate & Dual-Box Fleet Overview
 # --------------------------------------------------------------------------- #
 def _build_fleet_card_html(item: dict, is_active: bool) -> str:
     fruit_key = normalize_fruit_type(item.get("fruit_type"))
@@ -220,14 +290,14 @@ def render_fleet_overview(fleet_items: Sequence[dict], active_specimen: Optional
         dual_banner = (
             '<div class="fg-dualbox-bar">'
             '<span><b>🔗 Dual-Box Hardware Architecture Active:</b> BOX-1 Master (Shared ESP32 + SIM + 2S Li-ion) ↔ 8-Wire Umbilical ↔ BOX-2 Satellite</span>'
-            f'<span>{tag(f"{fruit_count} Active Produce Types", "lime")}</span>'
+            f'<span>{tag(f"{fruit_count} Active Entities", "lime")}</span>'
             '</div>'
         )
 
     _render(f"""
     <div class="sw-panel" id="sw-fleet">
-      <div class="sw-title"><span class="idx">01</span>Active Multi-Fruit Fleet & Dual-Box Status
-        <span class="tag">{tag(f"{len(fleet_items)} Crates · {fruit_count}/5 Fruits", "cyan")}</span>
+      <div class="sw-title"><span class="idx">01</span>Active Crate Fleet & Dual-Box Status
+        <span class="tag">{tag(f"{len(fleet_items)} Crates · {fruit_count}/{len(SUPPORTED_FRUITS)} Entities", "cyan")}</span>
       </div>
       <div class="sw-explain" style="margin-bottom:0.15rem">
         Unified hardware (USB / Wi-Fi / 4G SIM) and physics-simulated crates monitored simultaneously with fruit-specific biochemistry profiles.
@@ -249,7 +319,7 @@ def render_fleet_overview(fleet_items: Sequence[dict], active_specimen: Optional
 
 
 # --------------------------------------------------------------------------- #
-# 02: 5-Fruit Produce Matrix & Comparison
+# 02: Entity Matrix & Comparison
 # --------------------------------------------------------------------------- #
 def render_multi_fruit_matrix(
     fleet_items: Sequence[dict],
@@ -257,28 +327,25 @@ def render_multi_fruit_matrix(
     env_temp: Optional[float] = None,
     env_humidity: Optional[float] = None,
 ) -> None:
-    """Compare all 5 supported produce entities simultaneously (live status + physiological targets)."""
+    """Compare every monitored entity side by side (live status + physiological targets)."""
     # Group fleet items by normalized fruit type
-    by_fruit: dict[str, list[dict]] = {f: [] for f in SUPPORTED_FRUITS}
-    for item in fleet_items:
-        fk = normalize_fruit_type(item.get("fruit_type"))
-        by_fruit.setdefault(fk, []).append(item)
+    by_fruit = _group_by_entity(fleet_items)
 
     active_key = normalize_fruit_type(active_fruit)
     _render(f"""
     <div class="sw-panel" id="sw-matrix">
-      <div class="sw-title"><span class="idx">02</span>5-Fruit Produce Matrix & Cold-Chain Sensitivity
-        <span class="tag">{tag("Banana · Mango · Tomato · Apple · Strawberry", "amber")}</span>
+      <div class="sw-title"><span class="idx">02</span>Entity Matrix & Cold-Chain Sensitivity
+        <span class="tag">{tag("Banana · Tomato · Egg", "amber")}</span>
       </div>
       <div class="sw-explain">
-        Each crop responds differently to the same crate temperature, humidity, VOC surge, and shock impacts. Active telemetry is paired with produce-specific thresholds below.
+        Each entity responds differently to the same crate temperature, humidity, VOC surge, and shock impacts. Active telemetry is paired with produce-specific thresholds below.
       </div>
     </div>
     """)
 
     left_col, right_col = st.columns([1.45, 1.0])
 
-    # Left: 5-fruit comparison table inside neo-brutalist card
+    # Left: entity comparison table inside neo-brutalist card
     rows_html = []
     bar_fruits = []
     bar_baseline = []
@@ -501,6 +568,44 @@ def readout_card(
     )
 
 
+def _has(latest, key) -> bool:
+    return latest is not None and key in latest and pd.notna(latest[key])
+
+
+def _render_extra_sensors(latest: Optional[pd.Series], demo: bool) -> None:
+    """Second MQ-3 (tomato), TCS colour/lux and load-cell weight - shown only when the node reports them."""
+    cards = []
+    if _has(latest, "gas_mq3_b"):
+        v = float(latest["gas_mq3_b"])
+        cards.append(readout_card("MQ-3 #2 · Tomato bay", v, "ADC", "ethanol / VOC, 2nd compartment", 0, v / 4095 * 100, "lime", demo))
+    if _has(latest, "lux"):
+        v = float(latest["lux"])
+        cards.append(readout_card("Light · TCS", v, "lux", "peel illumination", 1, min(100.0, v / 1000 * 100), "mustard", demo))
+    if _has(latest, "weight_g"):
+        v = float(latest["weight_g"])
+        cards.append(readout_card("Weight · HX711", v, "g", "load cell (tared at boot)", 1, None, "sky", demo))
+    swatch = None
+    if all(_has(latest, k) for k in ("color_r", "color_g", "color_b", "color_c")) and float(latest["color_c"]) > 0:
+        c = float(latest["color_c"])
+        rgb = [max(0, min(255, int(float(latest[k]) / c * 255))) for k in ("color_r", "color_g", "color_b")]
+        swatch = rgb
+    if not cards and swatch is None:
+        return
+    cols = st.columns(len(cards) + (1 if swatch else 0))
+    for col, card in zip(cols, cards):
+        with col:
+            _render(card)
+    if swatch:
+        with cols[-1]:
+            st.markdown(
+                f'<div class="sw-panel sw-readout"><span class="sw-label">Peel colour · TCS</span>'
+                f'<div style="height:54px;border:2px solid #17140D;border-radius:12px;margin:.5rem 0;'
+                f'background:rgb({swatch[0]},{swatch[1]},{swatch[2]})"></div>'
+                f'<div class="foot"><span class="note">R{int(latest["color_r"])} G{int(latest["color_g"])} B{int(latest["color_b"])} · clear {int(latest["color_c"])}</span></div></div>',
+                unsafe_allow_html=True,
+            )
+
+
 def render_readouts(
     latest: Optional[pd.Series],
     total: int,
@@ -536,6 +641,7 @@ def render_readouts(
     for col, card in zip(cols, cards):
         with col:
             _render(card)
+    _render_extra_sensors(latest, demo)
 
 
 # --------------------------------------------------------------------------- #
@@ -1098,7 +1204,7 @@ def render_signal_trace(
 
 
 # --------------------------------------------------------------------------- #
-# 07: Observations & Multi-Fruit Export
+# 07: Observations & Export
 # --------------------------------------------------------------------------- #
 def render_observations(
     df: pd.DataFrame,
@@ -1186,7 +1292,7 @@ def render_observations(
 
 
 # --------------------------------------------------------------------------- #
-# Tab 2: Simulator & 5-Fruit AI Metrics Presentation Cards
+# Tab 2: Simulator & Entity AI Metrics Presentation Cards
 # --------------------------------------------------------------------------- #
 def render_sim_model_panel(metrics: dict) -> None:
     """Replace raw dark st.json with warm neo-brutalist v3 multi-fruit AI metrics & feature chart."""
@@ -1197,7 +1303,7 @@ def render_sim_model_panel(metrics: dict) -> None:
 
     k1, k2, k3, k4 = st.columns(4)
     kpis = [
-        ("v3 Multi-Fruit Accuracy", f"{acc:.1f}%", "5-fold GroupKFold CV", "lime"),
+        ("v3 Model Accuracy", f"{acc:.1f}%", "5-fold GroupKFold CV", "lime"),
         ("Shelf-Life MAE", f"{mae:.2f}d", f"RMSE {metrics.get('shelf_life_rmse_days', 0.0):.2f} days", "mustard"),
         ("Training Dataset", f"{total_rows:,}", "Sensor readings", "sky"),
         ("Independent Batches", f"{total_batches}", "Zero-leakage split", "coral"),
@@ -1214,7 +1320,7 @@ def render_sim_model_panel(metrics: dict) -> None:
 
     per_fruit = metrics.get("per_fruit", {})
     if per_fruit:
-        st.markdown("#### Per-Fruit v3 Model Performance & Physiological Limits")
+        st.markdown("#### Per-Entity v3 Model Performance & Physiological Limits")
         fcols = st.columns(len(SUPPORTED_FRUITS))
         for col, fkey in zip(fcols, SUPPORTED_FRUITS):
             prof = get_profile(fkey)
@@ -1368,7 +1474,7 @@ def render_cad_preview() -> None:
 
 
 # --------------------------------------------------------------------------- #
-# 08: System activity & Multi-Fruit Footer
+# 08: System activity & Footer
 # --------------------------------------------------------------------------- #
 def render_activity(events: Sequence[tuple[str, str, str, str]]) -> None:
     """events: (timestamp, level label, tone, message)."""
@@ -1382,6 +1488,6 @@ def render_activity(events: Sequence[tuple[str, str, str, str]]) -> None:
 def footer_note() -> None:
     _render(
         '<div class="sw-label" style="text-align:center;margin-top:1.1rem;opacity:.85">'
-        "FreshGuard · Multi-Fruit IoT Spoilage, Dual-Box Transit & AI Shelf-Life Platform · Banana · Mango · Tomato · Apple · Strawberry"
+        "FreshGuard · IoT Spoilage, Dual-Box Transit & AI Shelf-Life Platform · Banana · Tomato · Egg"
         "</div>"
     )

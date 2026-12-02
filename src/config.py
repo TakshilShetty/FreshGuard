@@ -29,4 +29,3 @@ DEFAULT_BAUD = int(os.environ.get("SERIAL_BAUD", "115200"))
 DEFAULT_SPECIMEN = "BANANA-LIVE"
 DEFAULT_NODE_ID = "BOX-1"
 DEFAULT_FRUIT = "banana"
-SUPPORTED_FRUITS = ("banana", "mango", "tomato", "apple", "strawberry")

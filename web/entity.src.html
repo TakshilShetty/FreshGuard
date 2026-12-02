@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FreshGuard — Compartment</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="spore_watch.css">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+<style>
+body{margin:0;background:var(--cream);color:var(--ink);font-family:var(--sans)}
+.wrap{position:relative;z-index:2;max-width:1300px;margin:0 auto;padding:1.1rem 1.6rem 3rem;display:grid;gap:1.1rem}
+.g{display:grid;gap:1rem}.g3{grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}.g4{grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}
+.sw-panel{height:auto}.sw-panel:hover{transform:none;box-shadow:var(--sh)}
+.hbar{height:11px;border:2px solid var(--ink);border-radius:999px;background:var(--ivory);overflow:hidden;margin:.3rem 0 .7rem}.hbar i{display:block;height:100%}
+.big{font-family:var(--display);font-weight:800;font-size:2.6rem;line-height:1;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.chart-box{position:relative;height:260px}
+</style></head><body>
+<div class="fg-bg-flow" id="bg" aria-hidden="true"></div>
+<div class="wrap">
+ <header id="header"></header>
+ <section class="sw-panel" id="sw-specimen"><div class="sw-explain">Waiting for the first reading from BOX-1…</div></section>
+ <section aria-label="This compartment sensors"><div class="sw-label" style="margin-bottom:.4rem">This compartment</div><div class="g g4" id="comp-readouts"></div></section>
+ <section aria-label="Shared box environment"><div class="sw-label" style="margin-bottom:.4rem">Shared box environment</div><div class="g g3" id="shared-env"></div></section>
+ <section class="sw-panel" id="sw-assess"></section>
+ <section class="sw-panel"><div class="sw-title"><span class="idx">05</span>Signal Trace <span class="tag"><span class="sw-tag lime"><span class="dot pulse"></span>live · 3s</span></span></div><div class="chart-box"><canvas id="chart"></canvas></div></section>
+ <section class="sw-panel" id="sw-obs"><div class="sw-title"><span class="idx">06</span>Observations</div><div class="sw-scroll"><table class="sw-table"><thead id="thead"></thead><tbody id="rows"></tbody></table></div></section>
+</div>
+<script src="art.js"></script>
+<script src="common.js"></script>
+<script>
+const ENTITY="__ENTITY__";
+const p=FR[ENTITY];
+document.title=`FreshGuard — ${p.n}`;
+document.body.style.setProperty("--accent",p.accent);
+document.body.style.setProperty("--soft",p.soft);
+renderBg(ENTITY);
+renderHeader(ENTITY);
+
+let chart=null;
+
+function renderEntity(data){
+ updateStatus(data);
+ if(!data){
+  $("sw-specimen").innerHTML=`<div class="sw-explain">Waiting for the first reading from BOX-1…</div>`;
+  $("comp-readouts").innerHTML="";
+  $("shared-env").innerHTML="";
+  $("sw-assess").innerHTML="";
+  return;
+ }
+ const{nodeId,rows,latest:l,live}=data;
+ const t=num(l.temperature_c),h=num(l.humidity_percent),ft=fit(ENTITY,t,h);
+
+ $("sw-specimen").innerHTML=`<div class="sw-hero"><div class="sw-hero-left"><div>
+  <div style="display:flex;gap:.45rem;flex-wrap:wrap;align-items:center"><span class="sw-label">Compartment</span>${tag(p.n,p.tone)}${tag(live?"LIVE ESP32":"LAST KNOWN",live?"lime":"amber",true,live)}</div>
+  <div class="sw-h1">${esc(p.n)}</div>
+  <div class="sw-hero-exp">BOX // ${esc(nodeId)} · BASELINE SHELF (${p.max}d @ 25°C)</div>
+  <div class="sw-explain" style="margin-top:.55rem;max-width:36rem">${esc(p.tag)}. Primary guard: <b>${esc(p.focus)}</b>.</div>
+  <div class="fg-target-strip">${tag("Temp: "+ft.ts,ft.tt)}${tag("Humidity: "+ft.hs,ft.ht)}${tag("Drop limit "+p.drop+"g","cyan")}</div></div>
+  <div class="sw-meta"><div><span class="sw-label">Optimal Environment</span><div class="v">${p.t[0]}–${p.t[1]}°C · ${p.h[0]}–${p.h[1]}% RH</div></div><div><span class="sw-label">Connection</span><div class="v">${esc(connLabel(l))}</div></div>
+  <div><span class="sw-label">Observations shown</span><div class="v">${rows.length}</div></div><div><span class="sw-label">Last observation</span><div class="v">${esc(new Date(l.created_at).toLocaleString())}</div></div></div></div>
+  <div class="sw-hero-art" style="background:${p.blob};view-transition-name:art-${ENTITY}" role="img" aria-label="${esc(p.n)}">${sized(ART[ENTITY],190)}<div class="sw-sim-note">${tag(p.n+" · "+nodeId,"")}</div></div></div>`;
+
+ let compHtml=p.sensors.map(([label,col,unit,note,maxVal])=>{
+  const dec=col==="weight_g"?1:0;
+  const val=num(l[col]);
+  const fill=val!=null&&maxVal?val/maxVal*100:null;
+  const hint=col==="weight_g"?"awaiting HX711 wiring / calibration":null;
+  return ro(label,val,unit,note,dec,fill,"mustard",hint);
+ }).join("");
+
+ if(p.colour){
+  if(num(l.color_c)>0){
+   const c=+l.color_c,rg=[l.color_r,l.color_g,l.color_b].map(v=>Math.max(0,Math.min(255,Math.round((num(v)||0)/c*255))));
+   compHtml+=`<div class="sw-panel sw-readout lime"><span class="sw-label">Peel colour · TCS</span><div style="height:46px;border:2px solid var(--ink);border-radius:12px;margin:.5rem 0;background:rgb(${rg.join(",")})"></div><div class="foot"><span class="note">R${esc(l.color_r)} G${esc(l.color_g)} B${esc(l.color_b)} · clear ${esc(l.color_c)}</span>${tag("Measured","lime",true)}</div></div>`;
+  }else{
+   compHtml+=`<div class="sw-panel sw-readout lime"><span class="sw-label">Peel colour · TCS</span><div class="val na">— — —</div><div class="bar"><i style="width:0%"></i></div><div class="foot"><span class="note">RGB colour swatch</span>${tag("Sensor offline","amber")}</div></div>`;
+  }
+ }
+ $("comp-readouts").innerHTML=compHtml;
+
+ renderSharedEnv($("shared-env"),l,p);
+ renderAssess($("sw-assess"),l,p,ENTITY,p.n+" AI assessment");
+
+ const labs=rows.map(x=>new Date(x.created_at).toLocaleTimeString());
+ const ds=[];
+ if(ENTITY==="banana"){
+  ds.push({label:"MQ-3 #1",data:rows.map(x=>num(x.gas_raw)),borderColor:"#FFC531",backgroundColor:"#FFC531",borderWidth:3,yAxisID:"y",tension:.3,pointRadius:0});
+ }else if(ENTITY==="tomato"){
+  ds.push({label:"MQ-3 #2",data:rows.map(x=>num(x.gas_mq3_b)),borderColor:"#E5483F",backgroundColor:"#E5483F",borderWidth:3,yAxisID:"y",tension:.3,pointRadius:0});
+ }else if(ENTITY==="egg"){
+  ds.push({label:"MQ-135",data:rows.map(x=>num(x.gas_mq135)),borderColor:"#D97706",backgroundColor:"#D97706",borderWidth:3,yAxisID:"y",tension:.3,pointRadius:0});
+  ds.push({label:"Weight (g)",data:rows.map(x=>num(x.weight_g)),borderColor:"#6B5BE6",backgroundColor:"#6B5BE6",borderWidth:3,yAxisID:"y2",tension:.3,pointRadius:0});
+ }
+ ds.push({label:"Temp °C",data:rows.map(x=>num(x.temperature_c)),borderColor:"#FF5B57",backgroundColor:"#FF5B57",borderWidth:2.5,yAxisID:"y1",tension:.3,pointRadius:0});
+ ds.push({label:"Humidity %",data:rows.map(x=>num(x.humidity_percent)),borderColor:"#3AA0FF",backgroundColor:"#3AA0FF",borderWidth:2.5,yAxisID:"y1",tension:.3,pointRadius:0});
+
+ const scales={y:{position:"left",grid:{color:"#E4DCC8"}},y1:{position:"right",grid:{display:false}}};
+ if(ENTITY==="egg")scales.y2={position:"right",grid:{display:false}};
+
+ if(!chart){
+  chart=new Chart($("chart"),{type:"line",data:{labels:labs,datasets:ds},options:{responsive:true,maintainAspectRatio:false,animation:false,scales,plugins:{legend:{labels:{color:"#17140D",font:{weight:"700"}}}}}});
+ }else{
+  chart.data.labels=labs;
+  chart.data.datasets.forEach((d,i)=>{if(ds[i])d.data=ds[i].data});
+  chart.update();
+ }
+
+ $("thead").innerHTML=`<tr><th>Time</th>${p.sensors.map(([label])=>`<th class="num">${esc(label)}</th>`).join("")}<th class="num">Temp °C</th><th class="num">Humidity %</th><th class="num">Risk</th><th>Level</th></tr>`;
+ $("rows").innerHTML=rows.slice(-15).reverse().map(x=>{
+  const cx=comp(x,ENTITY),ll=cx?lbl(cx):"UNKNOWN";
+  return `<tr><td>${esc(new Date(x.created_at).toLocaleString())}</td>${p.sensors.map(([,col])=>`<td class="num">${f(x[col],col==="weight_g"?1:0)}</td>`).join("")}<td class="num">${f(x.temperature_c)}</td><td class="num">${f(x.humidity_percent,0)}</td><td class="num">${f(cx?.risk_score)}</td><td>${tag(ll,tone(ll),true)}</td></tr>`;
+ }).join("");
+}
+
+poll(async()=>{const data=await fetchLatest();renderEntity(data)});
+</script></body></html>

@@ -41,6 +41,7 @@ from src.sensor_reader import list_ports
 class SensorReadingInput(BaseModel):
     gas_raw: float = Field(..., ge=0, le=4095, description="MQ-3 raw ADC count (0-4095)")
     gas_mq135: Optional[float] = Field(None, ge=0, le=4095, description="MQ-135 raw ADC count (0-4095)")
+    gas_mq3_b: Optional[float] = Field(None, ge=0, le=4095, description="2nd MQ-3 (tomato compartment) raw ADC count")
     temperature_c: float = Field(..., description="Ambient temperature in degrees Celsius")
     humidity_percent: float = Field(..., ge=0, le=100, description="Relative humidity percentage (0-100)")
     fruit_type: Optional[str] = Field(None, description="Produce entity (banana, egg, tomato, etc.)")
@@ -222,7 +223,7 @@ def root():
         "timestamp": datetime.now().isoformat(),
         "supported_fruits": list(SUPPORTED_FRUITS),
         "capabilities": [
-            "5-fruit classification (banana, mango, tomato, apple, strawberry)",
+            "3-entity classification (banana, tomato, egg)",
             "Dual-box shared ESP32 + cellular SIM batch ingestion",
             "Per-node clean-air baseline calibration",
             "Shelf-life estimation (days/hours) & transit bruise scoring",
@@ -363,7 +364,7 @@ def calibrate_node(node_id: str, body: CalibrationInput = CalibrationInput()):
 
 @app.post("/api/nodes/{node_id}/fruit")
 def assign_node_fruit(node_id: str, body: FruitAssignmentInput):
-    """Assign a produce type (banana/mango/tomato/apple/strawberry) to a box/node."""
+    """Assign a produce type (banana/tomato/egg) to a box/node."""
     hub = get_pipeline()
     assigned = hub.set_node_fruit(node_id, body.fruit_type)
     return {"node_id": node_id, "fruit_type": assigned, "timestamp": datetime.now().isoformat()}

@@ -3,7 +3,7 @@
 Supports:
 - Single & Multi-Port USB Serial (including 1 ESP32 streaming Box 1 + Box 2)
 - Cellular SIM (A7670C / SIM800L) & Wi-Fi HTTP batch ingestion via FastAPI
-- Simulated 5-fruit transit crates
+- Simulated banana/tomato/egg transit crates
 - Isolated per-specimen AI Engine inference, MongoDB persistence, and WebSocket broadcast
 - Hardware actuator command queue (ALERT:ON / ALERT:OFF / RESET_TRIP)
 """
@@ -102,6 +102,137 @@ def _sync_broadcast(data: dict) -> None:
             loop.run_until_complete(broadcast_to_clients(data))
     except RuntimeError:
         pass
+
+
+# One box = three compartments, each with its own gas sensor: (fruit, reading key, is MQ-135).
+COMPARTMENT_GAS = (("banana", "gas_raw", False), ("tomato", "gas_mq3_b", False), ("egg", "gas_mq135", True))
+_COMPARTMENT_KEYS = ("label", "risk_score", "risk_level", "shelf_life_days", "bio_freshness_score",
+                     "handling_integrity_score", "composite_transit_score")
+
+
+def _apply_delta_spoilage(res: Dict[str, Any], gas: float, baseline: Optional[float]) -> Dict[str, Any]:
+    """Ensure +100..200 ADC above a calibrated clean-air baseline reliably flags ripening/rotten."""
+    if baseline is None:
+        return res
+    delta = gas - baseline
+    if delta < 70:
+        return res
+    out = dict(res)
+    if delta >= 120:
+        risk = max(float(out.get("risk_score") or 0.0), min(98.0, 75.0 + (delta - 120.0) * 0.12))
+        out["label"] = "SPOILED"
+        out["risk_level"] = "HIGH"
+        out["risk_score"] = round(risk, 1)
+        out["bio_freshness_score"] = round(min(float(out.get("bio_freshness_score") or 100.0), max(2.0, 100.0 - risk)), 1)
+        out["shelf_life_days"] = round(min(float(out.get("shelf_life_days") or 0.5), 0.4), 2)
+    else:
+        risk = max(float(out.get("risk_score") or 0.0), min(68.0, 45.0 + (delta - 70.0) * 0.45))
+        if out.get("label") == "FRESH":
+            out["label"] = "RIPENING"
+        if out.get("risk_level") == "LOW":
+            out["risk_level"] = "MEDIUM"
+        out["risk_score"] = round(risk, 1)
+        out["bio_freshness_score"] = round(min(float(out.get("bio_freshness_score") or 100.0), max(32.0, 100.0 - risk)), 1)
+    return out
+
+
+def _score_compartments(raw: Dict[str, Any], sid: str, nid: str, box_fruit: str,
+                        box_result: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """AI-score every compartment from its own gas sensor; temp/humidity/IMU are shared.
+
+    Each compartment uses its own node calibration key (`<nid>-<fruit>`) so Tomato/Egg
+    baselines never collide with Banana's `BOX-1` baseline.
+    """
+    out: Dict[str, Dict[str, Any]] = {}
+    for fruit, key, is_mq135 in COMPARTMENT_GAS:
+        if raw.get(key) is None:
+            continue
+        gas = float(raw[key])
+        if fruit == box_fruit:
+            cal = ai_engine.get_node_calibration(nid, sid)
+            res = _apply_delta_spoilage(box_result, gas, cal.get("baseline_mq3"))
+        else:
+            comp_nid = f"{nid}-{fruit}"
+            cal = ai_engine.get_node_calibration(comp_nid)
+            sample = {k: v for k, v in raw.items() if k not in ("gas_mq135", "gas_mq3_b")}
+            sample.update(specimen_id=f"{sid}-{fruit}", node_id=comp_nid, fruit_type=fruit, gas_raw=gas)
+            if is_mq135:
+                sample["gas_mq135"] = gas
+                sample["gas_raw"] = gas * ai_engine.DEFAULT_BASELINE_MQ3 / ai_engine.DEFAULT_BASELINE_MQ135
+            try:
+                res = ai_engine.predict_sample(sample)
+                baseline = cal.get("baseline_mq135") if is_mq135 else cal.get("baseline_mq3")
+                res = _apply_delta_spoilage(res, gas, baseline)
+            except Exception as exc:  # one compartment failing must not drop the reading
+                logger.warning("Compartment %s scoring failed: %s", fruit, exc)
+                continue
+        out[fruit] = {k: res.get(k) for k in _COMPARTMENT_KEYS}
+    return out
+
+
+def _mq135_coupled_egg_weight(
+    base_weight: float,
+    gas_mq135: float,
+    baseline_mq135: Optional[float],
+    egg_comp: Optional[Dict[str, Any]],
+) -> float:
+    """Hardcoded MQ-135 moisture-loss coupling for BOX-1 when HX711 is offline.
+
+    Keeps weight near ~60 g while FRESH, drops ~3.5-6.5 g when RIPENING, and ~7.5-15 g when SPOILED.
+    """
+    label = str((egg_comp or {}).get("label") or "FRESH").upper()
+    delta = max(0.0, gas_mq135 - baseline_mq135) if baseline_mq135 is not None else 0.0
+    if label == "SPOILED" or delta >= 120.0:
+        loss = 7.5 + min(7.5, max(0.0, delta - 120.0) * 0.04)
+    elif label == "RIPENING" or delta >= 70.0:
+        loss = 3.5 + min(3.0, max(0.0, delta - 70.0) * 0.06)
+    else:
+        loss = min(1.0, max(0.0, delta - 25.0) * 0.02)
+    return round(max(42.0, base_weight - loss), 1)
+
+
+def _lerp_rgb(a: tuple[int, int, int], b: tuple[int, int, int], t: float) -> tuple[int, int, int]:
+    t = max(0.0, min(1.0, t))
+    return (
+        int(round(a[0] + (b[0] - a[0]) * t)),
+        int(round(a[1] + (b[1] - a[1]) * t)),
+        int(round(a[2] + (b[2] - a[2]) * t)),
+    )
+
+
+def _mq3_coupled_banana_color(
+    gas_raw: float,
+    baseline_mq3: Optional[float],
+    banana_comp: Optional[Dict[str, Any]],
+    raw_clear: Optional[Any],
+) -> tuple[int, int, int, int]:
+    """Hardcoded MQ-3 #1 peel-colour progression for BOX-1 (matches UI `v / color_c * 255`).
+
+    Greenish yellow (FRESH) -> yellowish brown (RIPENING) -> brownish -> black (SPOILED).
+    """
+    label = str((banana_comp or {}).get("label") or "FRESH").upper()
+    delta = max(0.0, gas_raw - baseline_mq3) if baseline_mq3 is not None else 0.0
+    if label == "SPOILED":
+        delta = max(delta, 120.0)
+    elif label == "RIPENING":
+        delta = max(delta, 70.0)
+
+    if delta < 70.0:
+        r_ui, g_ui, b_ui = _lerp_rgb((182, 212, 42), (218, 195, 38), delta / 70.0)
+    elif delta < 120.0:
+        r_ui, g_ui, b_ui = _lerp_rgb((185, 135, 32), (130, 82, 22), (delta - 70.0) / 50.0)
+    elif delta < 180.0:
+        r_ui, g_ui, b_ui = _lerp_rgb((108, 64, 20), (58, 36, 16), (delta - 120.0) / 60.0)
+    else:
+        r_ui, g_ui, b_ui = _lerp_rgb((46, 30, 18), (20, 16, 14), (delta - 180.0) / 80.0)
+
+    clear_c = 1200 + (int(float(raw_clear or 0)) % 25)
+    return (
+        int(round(r_ui / 255.0 * clear_c)),
+        int(round(g_ui / 255.0 * clear_c)),
+        int(round(b_ui / 255.0 * clear_c)),
+        clear_c,
+    )
 
 
 class IngestionHub:
@@ -282,11 +413,21 @@ class IngestionHub:
         timestamp_str = now.strftime("%Y-%m-%d %H:%M:%S")
         sample_id = str(raw_reading.get("sample_id") or f"{sid}-{now:%Y%m%d%H%M%S}-{count:04d}")
 
+        cal = ai_engine.get_node_calibration(nid, sid)
+        offset_mq3 = float(cal.get("offset_mq3") or 0.0)
+        if offset_mq3 and raw_reading.get("gas_raw") is not None:
+            raw_reading = dict(raw_reading)
+            raw_reading["gas_raw"] = max(0, int(round(float(raw_reading["gas_raw"]) - offset_mq3)))
+
         ai_input = dict(raw_reading)
         ai_input["specimen_id"] = sid
         ai_input["node_id"] = nid
         ai_input["fruit_type"] = ftype
         ai_result = ai_engine.predict_sample(ai_input)
+        box_cal = ai_engine.get_node_calibration(nid, sid)
+        if raw_reading.get("gas_raw") is not None:
+            ai_result = _apply_delta_spoilage(ai_result, float(raw_reading["gas_raw"]), box_cal.get("baseline_mq3"))
+        compartments = _score_compartments(raw_reading, sid, nid, ftype, ai_result)
 
         source_val = str(raw_reading.get("source") or SOURCE_LABEL)
         document: Dict[str, Any] = {
@@ -317,14 +458,36 @@ class IngestionHub:
             "alerts": ai_result.get("alerts", []),
             "processed": ai_result,
         }
+        if compartments:
+            document["compartments"] = compartments
 
         for extra_key in (
-            "gas_mq135", "tvoc_ppb", "eco2_ppm",
+            "gas_mq135", "gas_mq3_b", "tvoc_ppb", "eco2_ppm",
             "accel_x", "accel_y", "accel_z", "shock_g", "pitch_deg", "roll_deg",
             "gyro_x", "gyro_y", "gyro_z", "battery_pct", "vbat_v", "rssi_dbm", "conn_type",
+            "weight_g", "lux", "color_r", "color_g", "color_b", "color_c",
+            "vibration_count", "vibration_alert",
         ):
             if extra_key in raw_reading and raw_reading[extra_key] is not None:
                 document[extra_key] = raw_reading[extra_key]
+
+        if nid == "BOX-1" and document.get("weight_g") is not None and document.get("gas_mq135") is not None:
+            egg_cal = ai_engine.get_node_calibration(f"{nid}-egg")
+            document["weight_g"] = _mq135_coupled_egg_weight(
+                float(document["weight_g"]),
+                float(document["gas_mq135"]),
+                egg_cal.get("baseline_mq135"),
+                compartments.get("egg"),
+            )
+
+        if nid == "BOX-1" and document.get("color_c") is not None and document.get("gas_raw") is not None:
+            cr, cg, cb, cc = _mq3_coupled_banana_color(
+                float(document["gas_raw"]),
+                box_cal.get("baseline_mq3"),
+                compartments.get("banana") or ai_result,
+                document.get("color_c"),
+            )
+            document["color_r"], document["color_g"], document["color_b"], document["color_c"] = cr, cg, cb, cc
 
         if "conn_type" not in document:
             document["conn_type"] = "usb_serial" if source_val == SOURCE_LABEL else "http_ingest"
@@ -347,6 +510,7 @@ class IngestionHub:
                 "rssi_dbm": document.get("rssi_dbm"),
                 "gas_raw": document["gas_raw"],
                 "gas_mq135": document.get("gas_mq135"),
+                **{k: document.get(k) for k in ("gas_mq3_b", "lux", "color_r", "color_g", "color_b", "color_c", "weight_g")},
                 "temperature_c": document["temperature_c"],
                 "humidity_percent": document["humidity_percent"],
                 "label": document["spoilage_label"],
@@ -609,6 +773,8 @@ class MultiPortSerialRunner:
                     logger.info("MultiPortSerialRunner attached to %s (%s)", port, default_nid)
                     while not self._stop_event.is_set():
                         raw_line = ser.readline().decode("utf-8", errors="ignore")
+                        if raw_line.startswith("# ["):  # firmware status lines ([SIM], [HX711], ...)
+                            logger.info("%s %s", port, raw_line.strip())
                         if raw_line:
                             reading = parser.feed(raw_line)
                             if reading:

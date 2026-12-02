@@ -39,9 +39,9 @@ def test_simulator_battery_and_cellular_buffering():
     assert sim_duty.shared_battery_pct > sim_cont.shared_battery_pct
 
 
-def test_generate_multi_fruit_dataset_covers_all_five_fruits():
+def test_generate_multi_fruit_dataset_covers_all_entities():
     df = generate_multi_fruit_dataset(fruits=SUPPORTED_FRUITS, batches_per_fruit=3, steps_per_batch=10, seed=99)
-    assert len(df) == 5 * 3 * 10
+    assert len(df) == len(SUPPORTED_FRUITS) * 3 * 10
     assert set(df["fruit_type"].unique()) == set(SUPPORTED_FRUITS)
     assert set(df["spoilage_label"].unique()).issubset({"FRESH", "RIPENING", "SPOILED"})
     assert (df["source"] == "synthetic_physics_v3").all()

@@ -47,8 +47,8 @@ def test_evaluate_triggers_and_html_escaping():
     cfg = TelegramConfig(enabled=True, bot_token="123:tok", chat_id="42", shelf_life_warn_hours=24.0)
     doc = {
         "node_id": "BOX-2<script>",
-        "specimen_id": "DEMO-STRAWBERRY-05",
-        "fruit_type": "strawberry",
+        "specimen_id": "DEMO-EGG-02",
+        "fruit_type": "egg",
         "spoilage_label": "SPOILED",
         "risk_score": 91.0,
         "risk_level": "CRITICAL",

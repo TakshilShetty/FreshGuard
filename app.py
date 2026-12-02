@@ -1,4 +1,4 @@
-"""FreshGuard — Multi-Fruit Spoilage, Transit & Dual-Box Fleet Dashboard.
+"""FreshGuard — Banana / Tomato / Egg Spoilage, Transit & Dual-Box Fleet Dashboard.
 
 Run with:  streamlit run app.py  (or python start.py)
 """
@@ -19,32 +19,30 @@ from src import ui_components as ui
 from src import ui_theme as T
 from src.config import API_PORT, DATA_DIR, DB_NAME, MONGO_URI, NODES_COLLECTION, READINGS_COLLECTION
 from src.data_manager import save_dataset
-from src.produce_profiles import SUPPORTED_FRUITS, get_profile, normalize_fruit_type
+from src.produce_profiles import SUPPORTED_FRUITS, get_profile, is_supported_entity, normalize_fruit_type
 from src.simulator import CrateSimState, MultiFruitSimulator
 
 st.set_page_config(
-    page_title="FreshGuard — Multi-Fruit Spoilage & Transit Monitor",
+    page_title="FreshGuard — Banana · Tomato · Egg Spoilage Monitor",
     page_icon="🧺",
     layout="wide",
     initial_sidebar_state="collapsed",
 )
 
 SOURCE_MODES = {
-    "all": "All Fleet (Live Hardware + 5-Fruit Showcase)",
-    "demo": "5-Fruit Physics Demo Showcase",
+    "all": "All Fleet (Live Hardware + Demo Showcase)",
+    "demo": "Banana · Tomato · Egg Demo Showcase",
     "db": "Live Hardware / MongoDB Only",
 }
 
 
 @st.cache_data(show_spinner=False)
 def build_demo_dataset(seed: int = T.DEMO_SEED, rows: int = T.DEMO_ROWS) -> pd.DataFrame:
-    """Deterministic multi-fruit in-memory demo fleet (never written to disk)."""
+    """Deterministic banana/tomato/egg in-memory demo fleet (never written to disk)."""
     crates = [
         CrateSimState("DEMO-BANANA-01", "BOX-1", "banana", baseline_mq3=480.0, baseline_mq135=455.0, ambient_temp_c=25.5, scenario="normal"),
-        CrateSimState("DEMO-MANGO-02", "BOX-2", "mango", baseline_mq3=510.0, baseline_mq135=475.0, ambient_temp_c=29.0, scenario="warm_chain_break"),
+        CrateSimState("DEMO-EGG-02", "BOX-2", "egg", baseline_mq3=470.0, baseline_mq135=480.0, ambient_temp_c=26.0, scenario="rough_transit"),
         CrateSimState("DEMO-TOMATO-03", "SIM-BOX-3", "tomato", baseline_mq3=465.0, baseline_mq135=495.0, ambient_temp_c=24.0, scenario="normal"),
-        CrateSimState("DEMO-APPLE-04", "SIM-BOX-4", "apple", baseline_mq3=445.0, baseline_mq135=435.0, ambient_temp_c=9.5, scenario="normal"),
-        CrateSimState("DEMO-STRAWBERRY-05", "SIM-BOX-5", "strawberry", baseline_mq3=520.0, baseline_mq135=510.0, ambient_temp_c=22.5, scenario="rough_transit"),
     ]
     sim = MultiFruitSimulator(crates=crates, seed=seed)
     all_rows = []
@@ -107,6 +105,7 @@ def _summarize_df_card(sid: str, df: pd.DataFrame, default_conn: str = "DB") -> 
         "node_id": str(last.get("node_id", sid)),
         "specimen_id": sid,
         "fruit_type": normalize_fruit_type(str(raw_fruit) if pd.notna(raw_fruit) else None),
+        "raw_fruit": last.get("fruit_type") if pd.notna(last.get("fruit_type")) else None,
         "conn_type": str(last.get("conn_type", default_conn)),
         "battery_pct": float(last["battery_pct"]) if "battery_pct" in last and pd.notna(last["battery_pct"]) else None,
         "temperature_c": float(last["temperature_c"]) if pd.notna(last.get("temperature_c")) else None,
@@ -160,6 +159,7 @@ def load_db_fleet() -> list[dict]:
                         "node_id": str(r.get("node_id") or sid),
                         "specimen_id": sid,
                         "fruit_type": normalize_fruit_type(r.get("fruit_type") or "banana"),
+                        "raw_fruit": r.get("fruit_type"),
                         "conn_type": str(r.get("conn_type") or "wifi"),
                         "battery_pct": r.get("battery_pct"),
                         "temperature_c": r.get("temperature_c"),
@@ -186,16 +186,17 @@ def load_demo_fleet() -> list[dict]:
 
 
 def build_unified_fleet(source_mode: str = "all") -> list[dict]:
-    """Combine live DB crates and 5-fruit physics showcase cleanly per selected mode."""
+    """Combine live DB crates and demo physics showcase cleanly per selected mode."""
     demo_cards = load_demo_fleet()
     if source_mode == "demo":
         return demo_cards
 
-    db_cards = load_db_fleet()
+    # Legacy crates of removed entities (mango/apple/strawberry rows) must not pose as banana.
+    db_cards = [c for c in load_db_fleet() if is_supported_entity(c.get("raw_fruit", c.get("fruit_type")))]
     if source_mode == "db":
         return db_cards if db_cards else demo_cards
 
-    # "all" mode: prioritize live DB crates, then backfill any missing produce types from 5-fruit demo
+    # "all" mode: prioritize live DB crates, then backfill any missing produce types from demo showcase
     merged: list[dict] = []
     seen_sids: set[str] = set()
     covered_fruits: set[str] = set()
@@ -230,11 +231,11 @@ def build_unified_fleet(source_mode: str = "all") -> list[dict]:
 
 @st.cache_data(ttl=2, show_spinner=False)
 def load_readings(specimen: str | None) -> pd.DataFrame:
-    """Latest rows for the specimen from MongoDB or deterministic 5-fruit demo."""
+    """Latest rows for the specimen from MongoDB or deterministic demo showcase."""
     demo_all = build_demo_dataset()
     if specimen and specimen in demo_all["specimen_id"].values:
         df = demo_all[demo_all["specimen_id"] == specimen].copy()
-        df.attrs["origin"] = "in-memory 5-fruit physics showcase"
+        df.attrs["origin"] = "in-memory demo physics showcase"
         return df
 
     try:
@@ -273,7 +274,7 @@ def load_readings(specimen: str | None) -> pd.DataFrame:
 
     first_sid = demo_all["specimen_id"].iloc[0]
     df = demo_all[demo_all["specimen_id"] == first_sid].copy()
-    df.attrs["origin"] = "in-memory 5-fruit physics showcase"
+    df.attrs["origin"] = "in-memory demo physics showcase"
     return df
 
 
@@ -281,7 +282,7 @@ def _activity_log(df: pd.DataFrame, started: datetime, live: bool, pred: dict | 
     now = f"{started:%Y-%m-%d %H:%M:%S}"
     prof = get_profile(fruit_type)
     entries = [
-        (now, "INFO", "cyan", f"Inspecting {prof.emoji} {prof.display_name} ({'LIVE HARDWARE' if live else '5-FRUIT SIMULATION'})."),
+        (now, "INFO", "cyan", f"Inspecting {prof.emoji} {prof.display_name} ({'LIVE HARDWARE' if live else 'SIMULATION'})."),
         (now, "INFO", "cyan", f"Loaded {len(df)} readings from {df.attrs.get('origin', 'unknown')}."),
     ]
     if pred:
@@ -343,7 +344,7 @@ def _render_telegram_controls() -> None:
             )
             public_url_in = st.text_input(
                 "Dashboard Link (Cloudflare / LAN)",
-                value=str(st_data["public_url"] or "https://freshguard.xqv91.shop"),
+                value=str(st_data["public_url"] or "https://freshguard-abcdef-6474.vercel.app"),
                 key="tg_public_url_in",
             )
 
@@ -351,7 +352,7 @@ def _render_telegram_controls() -> None:
             notify_high_risk = st.checkbox("Spoiled / High-Risk & Ripening Transitions", value=bool(st_data["notify_high_risk"]), key="tg_n_risk")
             notify_shock_tilt = st.checkbox("Severe Drop Shock & Crate Tilt Hazards", value=bool(st_data["notify_shock_tilt"]), key="tg_n_shock")
             notify_low_battery = st.checkbox("Low Shared Battery (< 20%)", value=bool(st_data["notify_low_battery"]), key="tg_n_bat")
-            notify_simulated = st.checkbox("Notify During 5-Fruit Simulator Stream", value=bool(st_data["notify_simulated"]), key="tg_n_sim")
+            notify_simulated = st.checkbox("Notify During Simulator Stream", value=bool(st_data["notify_simulated"]), key="tg_n_sim")
             n1, n2 = st.columns(2)
             with n1:
                 shelf_hrs = st.number_input("Shelf-Life Warn (h)", min_value=0.0, max_value=240.0, value=float(st_data["shelf_life_warn_hours"]), step=2.0, key="tg_shelf_hrs")
@@ -469,6 +470,7 @@ def _render_controls(df: pd.DataFrame, sid: str, node_id: str, current_fruit: st
 def dashboard(specimen: str | None, source_mode: str = "all") -> None:
     fleet = build_unified_fleet(source_mode)
     specimen = st.session_state.get("active_specimen") or specimen
+    ui.render_entity_spotlight(fleet, active_specimen=specimen)
     ui.render_fleet_overview(fleet, active_specimen=specimen)
 
     # 1-click quick-inspect buttons cleanly synced below fleet cards
@@ -543,9 +545,9 @@ def dashboard(specimen: str | None, source_mode: str = "all") -> None:
 def _render_sim_and_model_tab() -> None:
     ui._render("""
     <div class="sw-panel">
-      <div class="sw-title"><span class="idx">🧪</span>5-Fruit Physics Simulator & Multi-Fruit v3 Model</div>
+      <div class="sw-title"><span class="idx">🧪</span>Entity Physics Simulator & v3 Model</div>
       <div class="sw-explain">
-        Compare ripening & spoilage dynamics across <b>Banana, Mango, Tomato, Apple, and Strawberry</b> with Q10 temperature acceleration, cellular blackout buffering, and 2S battery budgeting.
+        Compare ripening & spoilage dynamics across <b>Banana, Tomato and Egg</b> with Q10 temperature acceleration, cellular blackout buffering, and 2S battery budgeting.
       </div>
     </div>
     """)
@@ -554,7 +556,7 @@ def _render_sim_and_model_tab() -> None:
     with s1:
         with st.container(key="fg_panel_sim_controls"):
             selected_fruits = st.multiselect(
-                "Select 1–5 Produce Entities to Simulate",
+                "Select Entities to Simulate",
                 list(SUPPORTED_FRUITS),
                 default=list(SUPPORTED_FRUITS),
                 format_func=lambda f: f"{get_profile(f).emoji} {get_profile(f).display_name}",
@@ -566,7 +568,7 @@ def _render_sim_and_model_tab() -> None:
                 if st.button("Start Live Fleet Stream", type="primary", width="stretch"):
                     ok, _ = _post_api("/api/simulation/start", {"fruits": selected_fruits or list(SUPPORTED_FRUITS), "simulate_outages": outages})
                     if ok:
-                        st.success("Background 5-fruit fleet simulation started on FastAPI server!")
+                        st.success("Background fleet simulation started on FastAPI server!")
                     else:
                         from src.pipeline import IngestionHub
 
@@ -715,8 +717,8 @@ def main() -> None:
     _render_telegram_controls()
 
     t_live, t_sim, t_cad = st.tabs([
-        "📡 Live Multi-Fruit Fleet & Telemetry",
-        "🧪 5-Fruit Simulator & AI Metrics",
+        "📡 Live Fleet & Telemetry",
+        "🧪 Simulator & AI Metrics",
         '📦 11" × 6" × 5" Dual-Box CAD & Wiring',
     ])
     with t_live:

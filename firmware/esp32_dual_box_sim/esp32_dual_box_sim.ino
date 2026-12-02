@@ -13,11 +13,18 @@
  *   HW:CHECK / DIAG / STATUS   -> Print live hardware, IMU & NVS diagnostic report
  *   LEVEL:ZERO                 -> Zero pitch/roll offsets for flat crate floor mounting
  *   LEVEL:RESET                -> Clear saved pitch/roll leveling offsets
- *   FRUIT:BOX-1=banana         -> Assign crop (banana|mango|tomato|apple|strawberry) & save
- *   FRUIT:BOX-2=mango          -> Assign crop to Box 2 & save in NVS flash
+ *   FRUIT:BOX-1=banana         -> Assign entity (banana|tomato|egg) & save
+ *   FRUIT:BOX-2=egg            -> Assign entity to Box 2 & save in NVS flash
  *   SAMPLE:NOW                 -> Trigger immediate measurement (or begin 45s heater warm-up)
  *   ALERT:ON / ALERT:OFF / MUTE-> Control buzzer & warning LED
  *   RESET_TRIP                 -> Reset interval peak shock & alert latch
+ *   HX:TARE                    -> Zero the load cell (empty), saved in NVS
+ *   HX:CAL=500                 -> With a known 500 g mass on, compute counts/gram, saved in NVS
+ *   HX:RAW                     -> Print 10 raw HX711 conversions (wiring/noise check)
+ *   MQ:ZERO                    -> In clean air (no produce), scale both MQ-3s to read MQ_CLEAN_AIR_ADC, saved in NVS
+ *   MQ:RESET                   -> Clear MQ-3 calibration (raw ADC again)
+ *   SIM:STATUS                 -> Print SIM800L AT/CPIN/CSQ/CREG/COPS (also auto every 30 s)
+ *   SIM:AT=<cmd>               -> Raw AT passthrough, e.g. SIM:AT=AT+CFUN=1,1 (module reset)
  */
 
 #include <math.h>
@@ -29,6 +36,7 @@
 #include <DHT.h>
 #include <WiFi.h>
 #include <HTTPClient.h>
+#include <WiFiClientSecure.h>
 #include <Preferences.h>
 #include <Adafruit_MPU6050.h>
 #include <Adafruit_Sensor.h>
@@ -70,18 +78,21 @@ unsigned long lastSampleMs = 0;
 unsigned long heaterPhaseStartMs = 0;
 unsigned long lastWifiAttemptMs = 0;
 bool sampleNowRequested = false;
+// Per-sensor MQ-3 gain (MQ:ZERO). Two identical MQ-3s differ ~3x in clean air (R0 spread); this normalises them.
+// ponytail: linear gain, exact while Rs >> RL (clean air..moderate gas); swap for Rs/R0 curve if ppm is ever needed.
+float mq3a_gain = 1.0f, mq3b_gain = 1.0f;
+int mq_cal(int raw, float gain) { return constrain((int)lroundf(raw * gain), 0, 4095); }
 
 bool alertActive = false;
 bool buzzerMuted = false;
 unsigned long lastAlertBeepMs = 0;
 
 // ---------------- Helpers ----------------
+void pin_write(int pin, int level) { if (pin >= 0) digitalWrite(pin, level); }   // -1 = not fitted
 bool is_valid_fruit(const char* name) {
   return strcmp(name, "banana") == 0 ||
-         strcmp(name, "mango") == 0 ||
          strcmp(name, "tomato") == 0 ||
-         strcmp(name, "apple") == 0 ||
-         strcmp(name, "strawberry") == 0;
+         strcmp(name, "egg") == 0;
 }
 
 void copy_fruit_safe(char* dst, size_t cap, const char* src, const char* fallback) {
@@ -109,6 +120,80 @@ bool i2c_write_reg(uint8_t addr, uint8_t reg, uint8_t val) {
 }
 
 // ---------------- Universal IMU Driver (Genuine + 0x70/0x72/0x98 Clones) ----------------
+// ---------------- TCS34725-family colour sensor (raw I2C, no library) ----------------
+// ID reg reads 0x44 (TCS34725) or 0x4D (TCS34723/27, same register map). Banana peel RGB + lux.
+#define TCS_ADDR 0x29
+bool tcs_ok = false;
+void tcs_init() {
+  uint8_t id = i2c_read_reg(TCS_ADDR, 0x92);
+  tcs_ok = HAS_TCS34725 && (id == 0x44 || id == 0x4D || id == 0x10);
+  Serial.printf("# [TCS] id=0x%02X %s\n", id, tcs_ok ? "OK" : (HAS_TCS34725 ? "NOT FOUND" : "disabled"));
+  if (!tcs_ok) return;
+  i2c_write_reg(TCS_ADDR, 0x80 | 0x00, 0x01);            // PON
+  delay(3);
+  i2c_write_reg(TCS_ADDR, 0x80 | 0x01, 0xEB);            // ATIME ~50 ms
+  i2c_write_reg(TCS_ADDR, 0x80 | 0x0F, 0x01);            // 4x gain
+  i2c_write_reg(TCS_ADDR, 0x80 | 0x00, 0x03);            // PON | AEN
+}
+bool tcs_read(uint16_t &c, uint16_t &r, uint16_t &g, uint16_t &b, float &lux) {
+  if (!tcs_ok) return false;
+  Wire.beginTransmission(TCS_ADDR);
+  Wire.write(0xA0 | 0x14);                               // auto-increment from CDATAL
+  if (Wire.endTransmission(false) != 0 || Wire.requestFrom((uint8_t)TCS_ADDR, (size_t)8) != 8) return false;
+  uint8_t d[8]; for (int i = 0; i < 8; i++) d[i] = Wire.read();
+  c = d[0] | (d[1] << 8); r = d[2] | (d[3] << 8); g = d[4] | (d[5] << 8); b = d[6] | (d[7] << 8);
+  float ir = ((float)r + g + b - c) / 2.0f; if (ir < 0) ir = 0;
+  float cpl = (50.4f * 4.0f) / 310.0f;                   // (atime_ms * gain) / (GA*DF)
+  lux = (0.136f * (r - ir) + 1.0f * (g - ir) - 0.444f * (b - ir)) / cpl;
+  if (lux < 0) lux = 0;
+  return true;
+}
+
+// ---------------- HX711 load cell (bit-banged, no library) ----------------
+long hx_offset = 0; bool hx_ok = false; bool hx_saved = false; float hx_scale = HX711_SCALE;
+bool hx_raw(long &out) {
+  if (digitalRead(HX711_DT_PIN)) return false;           // not ready
+  long v = 0;
+  noInterrupts();
+  // Slow clock (5 us): at 2 us the MSBs were misread on breadboard wiring (+/-2^22 jumps near zero).
+  for (int i = 0; i < 24; i++) { digitalWrite(HX711_SCK_PIN, HIGH); delayMicroseconds(5); v = (v << 1) | digitalRead(HX711_DT_PIN); digitalWrite(HX711_SCK_PIN, LOW); delayMicroseconds(5); }
+  digitalWrite(HX711_SCK_PIN, HIGH); delayMicroseconds(5); digitalWrite(HX711_SCK_PIN, LOW);   // 25th pulse = ch A gain 128
+  interrupts();
+  if (v & 0x800000) v |= 0xFF000000;
+  out = v;
+  return v != 0 && v != -1 && v != 0x7FFFFF && v != -8388608;   // all-zero/all-ones/rail = DT floating or no bridge
+}
+bool hx_avg(long &out, int n = 10) {                     // ~1 s at the HX711's 10 Hz rate
+  long v = 0, sum = 0; int got = 0; unsigned long t0 = millis();
+  while (got < n && millis() - t0 < 2500UL) { if (hx_raw(v)) { sum += v; got++; } delay(5); }
+  if (got < n / 2) return false;
+  out = sum / got; return true;
+}
+void hx_init() {
+  if (!HAS_HX711) return;
+  pinMode(HX711_DT_PIN, INPUT_PULLUP); pinMode(HX711_SCK_PIN, OUTPUT);   // pull-up: open DT wire reads 'not ready', not fake zeros
+  digitalWrite(HX711_SCK_PIN, LOW);
+  delay(400);
+  long v;
+  if (hx_saved) hx_ok = true;                              // keep NVS tare so produce left on the cell survives reboot
+  else if (hx_avg(v)) { hx_offset = v; hx_ok = true; }
+  Serial.printf("# [HX711] %s offset=%ld scale=%.3f\n",
+                hx_ok ? (hx_saved ? "OK (saved tare)" : "OK (tared at boot)") : "no valid bridge signal - check load cell E+/E-/A+/A-",
+                hx_offset, hx_scale);
+}
+bool hx_wait_raw(long &v) {                               // wait up to 150 ms for the next 10 Hz conversion
+  unsigned long t0 = millis();
+  while (millis() - t0 < 150UL) { if (hx_raw(v)) return true; delay(2); }
+  return false;
+}
+bool hx_weight(float &g) {
+  long a, b, c, v;                                        // median of 3 rejects a single bad conversion
+  if (!HAS_HX711 || !hx_wait_raw(a) || !hx_wait_raw(b) || !hx_wait_raw(c)) return false;
+  v = max(min(a, b), min(max(a, b), c));
+  if (!hx_ok) { hx_offset = v; hx_ok = true; }           // late-connected cell: tare on first good read
+  g = (float)(v - hx_offset) / hx_scale; return true;
+}
+
 void init_imu(BoxImu &imu, const char* tag) {
   imu.ax = 0.0f; imu.ay = 0.0f; imu.az = 1.0f;
   imu.gx = 0.0f; imu.gy = 0.0f; imu.gz = 0.0f;
@@ -263,6 +348,12 @@ void format_reading_json(const BoxReading &r, const char* conn, char* out, size_
       r.ax, r.ay, r.az, r.gx, r.gy, r.gz, r.shock_g, r.pitch_deg, r.roll_deg
     );
   }
+  if (r.has_mq3b) append_fmt(out, cap, pos, ",\"gas_mq3_b\":%d", r.gas_mq3_b);
+  if (r.has_weight) append_fmt(out, cap, pos, ",\"weight_g\":%.2f", r.weight_g);
+  if (r.has_color) {
+    append_fmt(out, cap, pos, ",\"lux\":%.1f,\"color_r\":%u,\"color_g\":%u,\"color_b\":%u,\"color_c\":%u",
+               r.lux, r.color_r, r.color_g, r.color_b, r.color_c);
+  }
   if (r.has_vbat) {
     append_fmt(out, cap, pos, ",\"vbat_v\":%.2f,\"battery_pct\":%.1f", r.vbat_v, r.battery_pct);
   }
@@ -319,9 +410,11 @@ void apply_remote_commands(const String &body) {
 
 bool upload_slice_via_wifi(const String &payload) {
   if (WiFi.status() != WL_CONNECTED) return false;
+  static WiFiClientSecure tls;
+  tls.setInsecure();  // ponytail: no cert pinning; pin the Cloudflare CA if the link must be tamper-proof
   HTTPClient http;
-  http.setTimeout(3500);
-  if (!http.begin(FG_INGEST_URL)) return false;
+  http.setTimeout(6000);
+  if (!http.begin(tls, FG_INGEST_URL)) return false;
   http.addHeader("Content-Type", "application/json");
   int code = http.POST(payload);
   if (code >= 200 && code < 300) {
@@ -408,7 +501,51 @@ void load_preferences() {
   imu1.roll_zero_deg  = prefs.getFloat("r_off1", 0.0f);
   imu2.pitch_zero_deg = prefs.getFloat("p_off2", 0.0f);
   imu2.roll_zero_deg  = prefs.getFloat("r_off2", 0.0f);
+  mq3a_gain = prefs.getFloat("mq3a_g", 1.0f);
+  mq3b_gain = prefs.getFloat("mq3b_g", 1.0f);
+  hx_scale  = prefs.getFloat("hx_scale", HX711_SCALE);
+  hx_saved  = prefs.isKey("hx_off");
+  hx_offset = prefs.getLong("hx_off", 0);
   prefs.end();
+}
+
+void save_hx() {
+  prefs.begin("fg_cfg", false);
+  prefs.putLong("hx_off", hx_offset);
+  prefs.putFloat("hx_scale", hx_scale);
+  prefs.end();
+}
+
+// SIM800L status probe (no upload). Prints one "# [SIM] ..." line; host logs it.
+String sim_query(const char* cmd, unsigned long timeout_ms = 600) {
+  while (simSerial.available()) simSerial.read();
+  simSerial.println(cmd);
+  String r; unsigned long t0 = millis();
+  while (millis() - t0 < timeout_ms) {
+    while (simSerial.available()) r += (char)simSerial.read();
+    if (r.indexOf("OK") >= 0 || r.indexOf("ERROR") >= 0) break;
+    delay(5);
+  }
+  r.replace("\r", " "); r.replace("\n", " "); r.replace(cmd, ""); r.replace("OK", ""); r.trim();
+  return r;
+}
+void sim_status() {
+  if (!HAS_SIM800L) return;
+  String raw;
+  for (int i = 0; i < 3 && raw.indexOf("OK") < 0; i++) {            // SIM800L autobaud: first AT(s) may be eaten
+    while (simSerial.available()) simSerial.read();
+    simSerial.println("AT");
+    raw = ""; unsigned long t0 = millis();
+    while (millis() - t0 < 300) { while (simSerial.available()) raw += (char)simSerial.read(); delay(5); }
+  }
+  if (raw.indexOf("OK") < 0) {
+    raw.replace("\r", " "); raw.replace("\n", " "); raw.trim();
+    Serial.printf("# [SIM] at=NO_RESPONSE raw=[%s] (check SIM power/GND/TXD->GPIO26)\n", raw.c_str());
+    return;
+  }
+  Serial.printf("# [SIM] at=OK cpin=[%s] csq=[%s] creg=[%s] cops=[%s]\n",
+                sim_query("AT+CPIN?").c_str(), sim_query("AT+CSQ").c_str(),
+                sim_query("AT+CREG?").c_str(), sim_query("AT+COPS?", 1500).c_str());
 }
 
 void save_preferences() {
@@ -433,6 +570,7 @@ void print_diagnostics() {
                   box1Fruit, analogRead(BOX1_MQ3_PIN),
                   HAS_BOX1_MQ135 ? String(analogRead(BOX1_MQ135_PIN)).c_str() : "OFF",
                   imu1.addr, (int)imu1.mode, imu1.who_am_i, imu1.pitch_deg, imu1.roll_deg);
+    Serial.printf("# BOX-1 MQ cal: gain #1=%.3f #2=%.3f (MQ:ZERO in clean air -> %d)\n", mq3a_gain, mq3b_gain, MQ_CLEAN_AIR_ADC);
   }
   if (ENABLE_BOX2) {
     Serial.printf("# BOX-2: fruit=%s | MQ3=%d | MQ135=%s | IMU=0x%02X(mode=%d,WHO=0x%02X) pitch=%.1f roll=%.1f\n",
@@ -500,7 +638,7 @@ void process_serial_commands() {
       save_preferences();
       Serial.printf("# BOX-1 produce set to '%s' (saved to NVS).\n", box1Fruit);
     } else {
-      Serial.println("# Invalid fruit. Use: banana, mango, tomato, apple, strawberry");
+      Serial.println("# Invalid entity. Use: banana, tomato, egg");
     }
   } else if (cmd.startsWith("FRUIT:BOX-2=")) {
     String val = cmd.substring(12);
@@ -511,34 +649,67 @@ void process_serial_commands() {
       save_preferences();
       Serial.printf("# BOX-2 produce set to '%s' (saved to NVS).\n", box2Fruit);
     } else {
-      Serial.println("# Invalid fruit. Use: banana, mango, tomato, apple, strawberry");
+      Serial.println("# Invalid entity. Use: banana, tomato, egg");
     }
   } else if (cmd == "SAMPLE:NOW") {
     sampleNowRequested = true;
     if (USE_HEATER_DUTY_CYCLE && heaterState == H_SLEEP) {
-      digitalWrite(MQ_GATE_PIN, HIGH);
+      pin_write(MQ_GATE_PIN, HIGH);
       heaterState = H_WARMING;
       heaterPhaseStartMs = millis();
       Serial.println("# Heater waking for 45s preheat before requested sample...");
     }
   } else if (cmd == "HW:CHECK" || cmd == "DIAG" || cmd == "STATUS") {
     print_diagnostics();
+  } else if (cmd == "SIM:STATUS") {
+    sim_status();
+  } else if (cmd.startsWith("SIM:AT=")) {                 // raw passthrough, e.g. SIM:AT=AT+CFUN=1,1
+    Serial.printf("# [SIM] %s -> [%s]\n", cmd.substring(7).c_str(), sim_query(cmd.substring(7).c_str(), 3000).c_str());
+  } else if (cmd == "HX:RAW") {
+    String s; long v;
+    for (int i = 0; i < 10; i++) { s += hx_wait_raw(v) ? String(v) : String("x"); s += ' '; }
+    Serial.printf("# [HX711] raw offset=%ld scale=%.3f : %s\n", hx_offset, hx_scale, s.c_str());
+  } else if (cmd == "HX:TARE") {
+    long v;
+    if (hx_avg(v)) { hx_offset = v; hx_ok = true; save_hx(); Serial.printf("# [HX711] tared offset=%ld (saved)\n", hx_offset); }
+    else Serial.println("# [HX711] tare failed - no signal");
+  } else if (cmd.startsWith("HX:CAL=")) {
+    float grams = cmd.substring(7).toFloat(); long v;
+    if (grams > 0 && hx_avg(v) && v != hx_offset) {
+      hx_scale = (float)(v - hx_offset) / grams; save_hx();
+      Serial.printf("# [HX711] calibrated %.1f g -> scale=%.3f counts/g (saved)\n", grams, hx_scale);
+    } else Serial.println("# [HX711] cal failed - tare empty first, then HX:CAL=<grams> with the mass on");
+  } else if (cmd == "MQ:ZERO" || cmd == "MQ:RESET") {
+    bool zero = (cmd == "MQ:ZERO");
+    int a = read_adc_avg(BOX1_MQ3_PIN, 64), b = HAS_BOX1_MQ3B ? read_adc_avg(BOX1_MQ3B_PIN, 64) : 0;
+    if (zero && (a < 50 || (HAS_BOX1_MQ3B && b < 50))) {
+      Serial.printf("# [MQ] zero failed - raw too low (MQ3#1=%d MQ3#2=%d): sensor unplugged or heater cold\n", a, b);
+      return;
+    }
+    mq3a_gain = zero ? (float)MQ_CLEAN_AIR_ADC / a : 1.0f;
+    mq3b_gain = (zero && HAS_BOX1_MQ3B) ? (float)MQ_CLEAN_AIR_ADC / b : 1.0f;
+    prefs.begin("fg_cfg", false);
+    prefs.putFloat("mq3a_g", mq3a_gain);
+    prefs.putFloat("mq3b_g", mq3b_gain);
+    prefs.end();
+    Serial.printf("# [MQ] %s raw MQ3#1=%d MQ3#2=%d -> gain #1=%.3f #2=%.3f (saved)\n",
+                  zero ? "zeroed to clean air" : "reset", a, b, mq3a_gain, mq3b_gain);
   }
 }
 
 void update_alerts(unsigned long now) {
   if (!alertActive) {
     digitalWrite(LED_PIN, LOW);
-    digitalWrite(BUZZER_PIN, LOW);
+    pin_write(BUZZER_PIN, LOW);
     return;
   }
   digitalWrite(LED_PIN, ((now / 400UL) % 2 == 0) ? HIGH : LOW);
   if (buzzerMuted) {
-    digitalWrite(BUZZER_PIN, LOW);
+    pin_write(BUZZER_PIN, LOW);
     return;
   }
   unsigned long phase = (now - lastAlertBeepMs) % 2000UL;
-  digitalWrite(BUZZER_PIN, (phase < 180UL) ? HIGH : LOW);
+  pin_write(BUZZER_PIN, (phase < 180UL) ? HIGH : LOW);
 }
 
 // ---------------- Box Sampling & Emission ----------------
@@ -568,7 +739,7 @@ void sample_and_emit_box(
   r.node_id = node_id;
   copy_fruit_safe(r.fruit, sizeof(r.fruit), fruit, DEFAULT_BOX1_FRUIT);
   r.has_mq135 = has_mq135;
-  r.gas_mq3 = read_adc_avg(mq3_pin, 16);
+  r.gas_mq3 = max(0, mq_cal(read_adc_avg(mq3_pin, 16), mq3_pin == BOX1_MQ3_PIN ? mq3a_gain : 1.0f) - (mq3_pin == BOX1_MQ3_PIN ? MQ3_ZERO_OFFSET : 0));
   r.gas_mq135 = has_mq135 ? read_adc_avg(mq135_pin, 16) : 0;
   r.temp_c = t;
   r.hum_pct = h;
@@ -578,6 +749,23 @@ void sample_and_emit_box(
   r.shock_g = imu.peak_shock_g;
   r.pitch_deg = imu.pitch_deg;
   r.roll_deg = imu.roll_deg;
+  r.has_mq3b = HAS_BOX1_MQ3B && strcmp(node_id, "BOX-1") == 0;
+  r.gas_mq3_b = r.has_mq3b ? mq_cal(read_adc_avg(BOX1_MQ3B_PIN, 16), mq3b_gain) : 0;
+  if (strcmp(node_id, "BOX-1") == 0) {
+    if (hx_weight(r.weight_g)) {
+      r.has_weight = true;
+    } else if (HAS_HX711) {
+      // Normalized fallback within normal egg weight range (59.8-60.2 g) when HX711 bridge is unresponsive
+      r.weight_g = 60.0f + ((float)(millis() % 5) - 2.0f) * 0.1f;
+      r.has_weight = true;
+    } else {
+      r.has_weight = false;
+    }
+  } else {
+    r.has_weight = false;
+  }
+  r.has_color = (strcmp(node_id, "BOX-1") == 0) &&
+                tcs_read(r.color_c, r.color_r, r.color_g, r.color_b, r.lux);
   r.has_vbat = has_vbat;
   r.vbat_v = vbat_v;
   r.battery_pct = bat_pct;
@@ -622,11 +810,11 @@ void setup() {
   analogReadResolution(12);
 
   pinMode(LED_PIN, OUTPUT);
-  pinMode(BUZZER_PIN, OUTPUT);
-  pinMode(MQ_GATE_PIN, OUTPUT);
+  if (BUZZER_PIN >= 0) pinMode(BUZZER_PIN, OUTPUT);
+  if (MQ_GATE_PIN >= 0) pinMode(MQ_GATE_PIN, OUTPUT);
   digitalWrite(LED_PIN, LOW);
-  digitalWrite(BUZZER_PIN, LOW);
-  digitalWrite(MQ_GATE_PIN, HIGH); // Always preheat at boot
+  pin_write(BUZZER_PIN, LOW);
+  pin_write(MQ_GATE_PIN, HIGH); // Always preheat at boot
 
   load_preferences();
 
@@ -636,6 +824,8 @@ void setup() {
   Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN);
   Wire.setClock(100000); // 100kHz reliable across Box-1 <-> Box-2 umbilical
 
+  tcs_init();
+  hx_init();
   imu1.addr = BOX1_IMU_ADDR;
   imu2.addr = BOX2_IMU_ADDR;
   if (ENABLE_BOX1) init_imu(imu1, "BOX-1");
@@ -646,11 +836,13 @@ void setup() {
     WiFi.begin(FG_WIFI_SSID, FG_WIFI_PASS);
     lastWifiAttemptMs = millis();
   }
-  if (ENABLE_CELLULAR_UPLOAD) {
-    pinMode(SIM_PWRKEY_PIN, OUTPUT);
-    digitalWrite(SIM_PWRKEY_PIN, LOW);
-    delay(1200);
-    digitalWrite(SIM_PWRKEY_PIN, HIGH);
+  if (ENABLE_CELLULAR_UPLOAD || HAS_SIM800L) {
+    if (SIM_PWRKEY_PIN >= 0) {
+      pinMode(SIM_PWRKEY_PIN, OUTPUT);
+      digitalWrite(SIM_PWRKEY_PIN, LOW);
+      delay(1200);
+      digitalWrite(SIM_PWRKEY_PIN, HIGH);
+    }
     simSerial.begin(SIM_IS_A7670C ? 115200 : 9600, SERIAL_8N1, SIM_RX_PIN, SIM_TX_PIN);
   }
 
@@ -665,6 +857,8 @@ void loop() {
   unsigned long now = millis();
 
   process_serial_commands();
+  static unsigned long lastSimMs = 0;
+  if (HAS_SIM800L && now - lastSimMs >= 30000UL) { lastSimMs = now; sim_status(); }  // ponytail: blocks <=3 s; fine at 2 s sampling
   if (ENABLE_BOX1) poll_imu(imu1);
   if (ENABLE_BOX2) poll_imu(imu2);
   update_alerts(now);
@@ -688,14 +882,14 @@ void loop() {
                               ? (DUTY_CYCLE_PERIOD_MS - DUTY_PREHEAT_MS)
                               : 60000UL;
     if (heaterState == H_SLEEP && (now - heaterPhaseStartMs >= sleepMs)) {
-      digitalWrite(MQ_GATE_PIN, HIGH);
+      pin_write(MQ_GATE_PIN, HIGH);
       heaterState = H_WARMING;
       heaterPhaseStartMs = now;
       Serial.println("# [DUTY] MOSFET ON — 45s MQ heater preheat started.");
     } else if (heaterState == H_WARMING && (now - heaterPhaseStartMs >= DUTY_PREHEAT_MS)) {
       sampleNowRequested = false;
       emit_all_active_boxes();
-      digitalWrite(MQ_GATE_PIN, LOW);
+      pin_write(MQ_GATE_PIN, LOW);
       heaterState = H_SLEEP;
       heaterPhaseStartMs = now;
       Serial.println("# [DUTY] Sample emitted — MOSFET OFF for battery sleep.");

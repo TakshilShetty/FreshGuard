@@ -96,7 +96,26 @@ body,.stApp,[data-testid="stAppViewContainer"]{overflow-x:clip;max-width:100%}
 .fg-fleet-stats{display:flex;justify-content:space-between;font-size:.81rem;font-weight:700;color:var(--ink)}
 .fg-fleet-foot{display:flex;justify-content:space-between;margin-top:.34rem;font-size:.72rem;font-weight:600;color:var(--muted)}
 
-/* ---- 5-fruit matrix & model cards ---- */
+/* ---- 00 entity spotlight: banana / tomato / egg as the page's centrepiece ---- */
+.fg-entity-card{background:var(--soft,var(--ivory));border:3px solid var(--ink);border-top:10px solid var(--accent,var(--ink));border-radius:16px;
+  box-shadow:var(--sh);padding:1rem 1.1rem 1.05rem;display:flex;flex-direction:column;gap:.5rem;height:100%;transition:transform .14s,box-shadow .14s}
+.fg-entity-card:hover{transform:translate(-2px,-2px);box-shadow:8px 8px 0 var(--ink)}
+.fg-entity-card.active{outline:4px solid var(--teal);outline-offset:3px}
+.fg-entity-art{display:flex;justify-content:center;padding:.2rem 0 .1rem}
+.fg-entity-head{display:flex;align-items:baseline;justify-content:space-between;gap:.5rem}
+.fg-entity-name{font-family:var(--display);font-weight:800;font-size:1.75rem;line-height:1.05;letter-spacing:-.02em}
+.fg-entity-cat{border:2px solid var(--ink);border-radius:999px;padding:.05rem .55rem;font-size:.72rem;font-weight:700;background:var(--ivory);white-space:nowrap}
+.fg-entity-tagline{font-size:.86rem;color:#3E3A31;line-height:1.4}
+.fg-entity-stats{display:grid;grid-template-columns:1fr auto;gap:.6rem;border-top:2px dashed rgba(23,20,13,.25);padding-top:.5rem}
+.fg-entity-stats b{display:block;font-family:var(--display);font-size:1.45rem;font-variant-numeric:tabular-nums}
+.fg-entity-stats .note{font-size:.75rem;color:var(--muted)}
+.fg-entity-stats>div:first-child b{display:inline}
+.fg-entity-stats .sw-label{display:block}
+.fg-entity-watch{font-size:.78rem;line-height:1.35;color:#3E3A31}
+.fg-entity-watch .sw-label{display:block}
+@media (prefers-reduced-motion:reduce){.fg-entity-card{transition:none}.fg-entity-card:hover{transform:none}}
+
+/* ---- entity matrix & model cards ---- */
 .fg-matrix-table{width:100%;border-collapse:collapse;font-size:.83rem;color:var(--ink)}
 .fg-matrix-table th{text-align:left;font-size:.66rem;letter-spacing:.09em;text-transform:uppercase;padding:.45rem .5rem;background:var(--mustard);border-bottom:2.5px solid var(--ink);color:var(--ink)}
 .fg-matrix-table td{padding:.44rem .5rem;border-bottom:1.5px solid #E5DEC9;vertical-align:middle}

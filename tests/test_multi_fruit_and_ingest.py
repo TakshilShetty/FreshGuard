@@ -19,15 +19,21 @@ def isolated_calibrations(tmp_path, monkeypatch):
     ai_engine.reset_trackers()
 
 
-def test_produce_profiles_cover_five_fruits():
-    assert set(SUPPORTED_FRUITS) == {"banana", "mango", "tomato", "apple", "strawberry"}
+def test_produce_profiles_cover_exactly_three_entities():
+    assert SUPPORTED_FRUITS == ("banana", "tomato", "egg")
+    assert set(PRODUCE_PROFILES) == set(SUPPORTED_FRUITS)
     for fruit in SUPPORTED_FRUITS:
         prof = get_profile(fruit)
         assert prof.key == fruit
         assert prof.max_shelf_days > 0
         assert prof.ripening_ratio_thresh < prof.spoiled_ratio_thresh
-    assert normalize_fruit_type("Strawberries") == "strawberry"
-    assert normalize_fruit_type("MANGOES") == "mango"
+    assert normalize_fruit_type("Tomatoes") == "tomato"
+    assert normalize_fruit_type("EGGS") == "egg"
+    # removed entities fall back to the default and are flagged unsupported
+    assert normalize_fruit_type("mango") == "banana"
+    from src.produce_profiles import is_supported_entity
+    assert not is_supported_entity("strawberry")
+    assert is_supported_entity("Eggs") and is_supported_entity(None)
     assert normalize_fruit_type("unknown_item") == "banana"
 
 
@@ -58,17 +64,17 @@ def test_clean_air_baseline_calibration_prevents_false_spoilage():
         "humidity_percent": 68.0,
     })
     # With 2383*2.6 > 4095, check realistic mid-baseline sensor (1000 baseline -> 2800 spoiled)
-    ai_engine.set_node_calibration("BOX-2", baseline_mq3=1000.0, baseline_mq135=950.0, fruit_type="strawberry", persist=False)
-    berry_spoil = ai_engine.predict_sample({
+    ai_engine.set_node_calibration("BOX-2", baseline_mq3=1000.0, baseline_mq135=950.0, fruit_type="tomato", persist=False)
+    tomato_spoil = ai_engine.predict_sample({
         "node_id": "BOX-2",
-        "specimen_id": "BERRY-02",
-        "fruit_type": "strawberry",
+        "specimen_id": "TOMATO-02",
+        "fruit_type": "tomato",
         "gas_raw": 2600,
         "gas_mq135": 2550,
         "temperature_c": 28.0,
         "humidity_percent": 75.0,
     })
-    assert berry_spoil["label"] == "SPOILED"
+    assert tomato_spoil["label"] == "SPOILED"
     assert spoiled["risk_score"] > clean["risk_score"]
 
 
@@ -78,13 +84,13 @@ def test_per_specimen_isolation_and_no_double_counting_on_refresh():
         {"timestamp": "2026-11-29 10:00:02", "specimen_id": "BOX-1-BANANA", "fruit_type": "banana", "gas_raw": 480, "gas_mq135": 455, "temperature_c": 25.1, "humidity_percent": 60.2, "shock_g": 3.4},
     ])
     df_box2 = pd.DataFrame([
-        {"timestamp": "2026-11-29 10:00:00", "specimen_id": "BOX-2-APPLE", "fruit_type": "apple", "gas_raw": 440, "gas_mq135": 430, "temperature_c": 22.0, "humidity_percent": 60.0, "shock_g": 1.0},
+        {"timestamp": "2026-11-29 10:00:00", "specimen_id": "BOX-2-EGG", "fruit_type": "egg", "gas_raw": 440, "gas_mq135": 430, "temperature_c": 22.0, "humidity_percent": 60.0, "shock_g": 1.0},
     ])
 
     # Call analyze_dataframe multiple times like Streamlit 2s rerun
     for _ in range(5):
         res1 = ai_engine.analyze_dataframe(df_box1, specimen_id="BOX-1-BANANA")
-    res2 = ai_engine.analyze_dataframe(df_box2, specimen_id="BOX-2-APPLE")
+    res2 = ai_engine.analyze_dataframe(df_box2, specimen_id="BOX-2-EGG")
 
     assert res1["transit"]["severe_drops"] == 1
     assert res2["transit"]["severe_drops"] == 0
@@ -93,7 +99,7 @@ def test_per_specimen_isolation_and_no_double_counting_on_refresh():
 def test_dual_box_json_and_12_field_csv_parsing():
     json_line = json.dumps({
         "box_id": "BOX-2",
-        "fruit_type": "mango",
+        "fruit_type": "egg",
         "gas_raw": 710,
         "gas_mq135": 680,
         "temperature_c": 28.4,
@@ -114,7 +120,7 @@ def test_dual_box_json_and_12_field_csv_parsing():
     parsed = parse_json_packet(json_line)
     assert parsed is not None
     assert parsed["node_id"] == "BOX-2"
-    assert parsed["fruit_type"] == "mango"
+    assert parsed["fruit_type"] == "egg"
     assert parsed["gas_mq135"] == 680
     assert parsed["gyro_x"] == 1.25
     assert parsed["battery_pct"] == 75.0
@@ -122,7 +128,7 @@ def test_dual_box_json_and_12_field_csv_parsing():
     # Single-box minimal USB kit JSON (omitting MQ-135 & VBAT)
     single_box = parse_json_packet(json.dumps({
         "node_id": "BOX-1",
-        "fruit_type": "strawberry",
+        "fruit_type": "banana",
         "gas_raw": 520,
         "temperature_c": 24.1,
         "humidity_percent": 68.0,
@@ -150,12 +156,12 @@ def test_dual_box_json_and_12_field_csv_parsing():
 
     df = build_dataframe(
         [{"timestamp": "2026-11-29 12:00:00", "gas_raw": 500, "gas_mq135": 540, "temperature_c": 26.0, "humidity_percent": 62.0}],
-        specimen_id="MANGO-01",
+        specimen_id="EGG-01",
         label="FRESH",
-        fruit_type="mango",
+        fruit_type="egg",
     )
     assert df["spoilage_label"].iloc[0] == "FRESH"
-    assert df["fruit_type"].iloc[0] == "mango"
+    assert df["fruit_type"].iloc[0] == "egg"
     assert df["gas_mq135"].iloc[0] == 540
 
 
@@ -209,13 +215,13 @@ def test_dual_box_ingest_fleet_calibration_and_commands():
         assert nodes["BOX-2"]["fruit_type"] == "tomato"
 
         # Calibrate BOX-1 and assign fruit to BOX-2
-        r_cal = client.post("/api/nodes/BOX-1/calibrate", json={"baseline_mq3": 2380.0, "baseline_mq135": 1950.0, "fruit_type": "mango"})
+        r_cal = client.post("/api/nodes/BOX-1/calibrate", json={"baseline_mq3": 2380.0, "baseline_mq135": 1950.0, "fruit_type": "tomato"})
         assert r_cal.status_code == 200
         assert r_cal.json()["calibration"]["baseline_mq3"] == 2380.0
 
-        r_fr = client.post("/api/nodes/BOX-2/fruit", json={"fruit_type": "strawberry"})
+        r_fr = client.post("/api/nodes/BOX-2/fruit", json={"fruit_type": "egg"})
         assert r_fr.status_code == 200
-        assert r_fr.json()["fruit_type"] == "strawberry"
+        assert r_fr.json()["fruit_type"] == "egg"
 
         # Queue actuator command and verify single ingest returns it
         r_cmd = client.post("/api/nodes/BOX-1/command", json={"command": "RESET_TRIP"})
@@ -252,12 +258,11 @@ def test_dual_box_ingest_fleet_calibration_and_commands():
 def test_egg_and_iot_hardware_ingest():
     from fastapi.testclient import TestClient
     from src.server import app
-    from src.produce_profiles import ACTIVE_COMMODITIES, ARCHIVED_COMMODITIES, get_profile, normalize_fruit_type
+    from src.produce_profiles import ACTIVE_COMMODITIES, get_profile, normalize_fruit_type
 
     assert "egg" in ACTIVE_COMMODITIES
     assert "banana" in ACTIVE_COMMODITIES
     assert "tomato" in ACTIVE_COMMODITIES
-    assert "mango" in ARCHIVED_COMMODITIES
 
     egg_prof = get_profile("egg")
     assert egg_prof.key == "egg"
@@ -286,4 +291,12 @@ def test_egg_and_iot_hardware_ingest():
     data = resp.json()
     assert data["fruit_type"] == "egg"
     assert data["node_id"] == "BOX-2"
+
+    from src.pipeline import get_pipeline
+    stored = get_pipeline().recent_readings[-1]
+    assert stored["weight_g"] == 58.4
+    assert (stored["color_r"], stored["color_g"], stored["color_b"], stored["color_c"]) == (120, 95, 60, 280)
+    assert stored["lux"] == 150.0
+    assert stored["vibration_count"] == 2
+    assert stored["vibration_alert"] is False
 

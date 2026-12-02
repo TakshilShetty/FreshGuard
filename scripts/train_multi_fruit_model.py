@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Train FreshGuard v3.0.0 Multi-Fruit AI Bundle (5 fruits + baseline normalization + bruise-aware shelf life).
+"""Train FreshGuard v3.0.0 AI Bundle (banana, tomato, egg + baseline normalization + bruise-aware shelf life).
 
 Combines:
-1. Multi-fruit physics-calibrated dataset (banana, mango, tomato, apple, strawberry)
+1. Physics-calibrated dataset (banana, tomato, egg)
 2. Existing banana dataset (data/external/combined_banana_dataset.csv)
 3. Any real labeled hardware recordings present under data/raw/*.csv (weighted 3x)
 
@@ -326,7 +326,7 @@ def train_and_save(batches_per_fruit: int = 20, steps_per_batch: int = 48) -> di
     fig, axes = plt.subplots(1, 3, figsize=(15, 4.5))
     cm = confusion_matrix(y_cls, oof_preds, labels=LABELS)
     ConfusionMatrixDisplay(cm, display_labels=LABELS).plot(ax=axes[0], colorbar=False, cmap="YlGn")
-    axes[0].set_title("5-Fruit OOF Confusion Matrix")
+    axes[0].set_title("Banana/Tomato/Egg OOF Confusion Matrix")
 
     imps = pd.Series(final_clf.feature_importances_, index=FEATURES_V3).sort_values()
     imps.plot(kind="barh", ax=axes[1], color="#12B3A4")

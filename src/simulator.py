@@ -1,8 +1,8 @@
 """Multi-fruit biochemical, transit-shock, battery, and cellular SIM simulator.
 
 Models:
-1. Coupled Q10 Arrhenius spoilage trajectories across 5 fruits
-   (banana, mango, tomato, apple, strawberry) driving correlated MQ-3 + MQ-135 signals.
+1. Coupled Q10 Arrhenius spoilage trajectories across banana, tomato & egg
+   (banana, tomato, egg) driving correlated MQ-3 + MQ-135 signals.
 2. Per-node clean-air sensor baseline variance (R0 offset) so calibration is exercised.
 3. MPU-6050 transit physics (highway vibration, bumps, severe drops, crate tilt) that
    apply bruise penalties and accelerate spoilage.
@@ -70,10 +70,8 @@ class MultiFruitSimulator:
         else:
             self.crates = [
                 CrateSimState("SIM-BANANA-01", "BOX-1", "banana", baseline_mq3=480.0, baseline_mq135=455.0, ambient_temp_c=27.0, scenario="normal"),
-                CrateSimState("SIM-MANGO-02", "BOX-2", "mango", baseline_mq3=510.0, baseline_mq135=470.0, ambient_temp_c=28.5, scenario="warm_chain_break"),
-                CrateSimState("SIM-TOMATO-03", "BOX-3", "tomato", baseline_mq3=460.0, baseline_mq135=490.0, ambient_temp_c=26.5, scenario="rough_transit"),
-                CrateSimState("SIM-APPLE-04", "BOX-4", "apple", baseline_mq3=440.0, baseline_mq135=430.0, ambient_temp_c=24.0, scenario="normal"),
-                CrateSimState("SIM-STRAWBERRY-05", "BOX-5", "strawberry", baseline_mq3=520.0, baseline_mq135=505.0, ambient_temp_c=25.5, scenario="rough_transit"),
+                CrateSimState("SIM-EGG-02", "BOX-2", "egg", baseline_mq3=470.0, baseline_mq135=480.0, ambient_temp_c=26.0, scenario="rough_transit"),
+                CrateSimState("SIM-TOMATO-03", "BOX-3", "tomato", baseline_mq3=460.0, baseline_mq135=490.0, ambient_temp_c=26.5, scenario="warm_chain_break"),
             ]
 
     def _compute_step_battery(self, dt_hours: float) -> tuple[float, float]:

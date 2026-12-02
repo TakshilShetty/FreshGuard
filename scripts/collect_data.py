@@ -3,7 +3,7 @@
 Usage:
   python scripts/collect_data.py --list-ports
   python scripts/collect_data.py --port COM5 --specimen BANANA-001 --fruit banana --minutes 30
-  python scripts/collect_data.py --port COM5 --specimen MANGO-001 --fruit mango --minutes 30 --label ripe --auto-baseline
+  python scripts/collect_data.py --port COM5 --specimen TOMATO-001 --fruit tomato --minutes 30 --label ripe --auto-baseline
 
 Ctrl+C stops early and still saves what was read.
 """

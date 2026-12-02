@@ -30,3 +30,8 @@ bin/*.exe
 .idea/
 .vscode/
 
+
+# Build outputs
+web/dist/
+web/node_modules/
+firmware/**/build/

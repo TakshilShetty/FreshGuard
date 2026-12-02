@@ -109,6 +109,14 @@ def parse_json_packet(line: str) -> Optional[dict[str, Any]]:
         ("battery_pct", ("battery_pct",)),
         ("vbat_v", ("vbat_v",)),
         ("rssi_dbm", ("rssi_dbm",)),
+        ("gas_mq3_b", ("gas_mq3_b",)),
+        ("lux", ("lux",)),
+        ("color_r", ("color_r",)),
+        ("color_g", ("color_g",)),
+        ("color_b", ("color_b",)),
+        ("color_c", ("color_c",)),
+        ("weight_g", ("weight_g",)),
+        ("vibration_count", ("vibration_count",)),
     ):
         for alias in aliases:
             if payload.get(alias) is not None:

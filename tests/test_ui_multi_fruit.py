@@ -1,4 +1,4 @@
-"""Unit & smoke tests for FreshGuard multi-fruit dashboard visuals and helpers."""
+"""Unit & smoke tests for FreshGuard banana/tomato/egg dashboard visuals and helpers."""
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
@@ -7,7 +7,7 @@ from pathlib import Path
 import pandas as pd
 
 from src.produce_profiles import SUPPORTED_FRUITS
-from src.ui_components import _build_fleet_card_html, _trace, readout_card
+from src.ui_components import _build_fleet_card_html, _trace, build_entity_card_html, readout_card
 from src.ui_fruits import (
     evaluate_environment_fit,
     format_duration_hours,
@@ -20,7 +20,7 @@ from src.ui_fruits import (
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def test_all_five_fruits_have_distinct_visuals_and_valid_svgs():
+def test_all_entities_have_distinct_visuals_and_valid_svgs():
     accents = set()
     for fruit in SUPPORTED_FRUITS:
         vis = get_fruit_visual(fruit)
@@ -50,25 +50,35 @@ def test_format_duration_hours_agreement():
 
 def test_evaluate_environment_fit_across_crops():
     tomato_fit = evaluate_environment_fit("tomato", temp_c=18.0, humidity_pct=85.0, shock_g=2.0, gas_ratio=1.1)
-    berry_fit = evaluate_environment_fit("strawberry", temp_c=18.0, humidity_pct=85.0, shock_g=2.0, gas_ratio=1.9)
-    apple_bump = evaluate_environment_fit("apple", temp_c=18.0, humidity_pct=70.0, shock_g=2.0, gas_ratio=1.1)
-    apple_safe = evaluate_environment_fit("apple", temp_c=5.0, humidity_pct=90.0, shock_g=1.2, gas_ratio=1.0)
+    egg_fit = evaluate_environment_fit("egg", temp_c=18.0, humidity_pct=85.0, shock_g=2.0, gas_ratio=2.3)
+    tomato_bump = evaluate_environment_fit("tomato", temp_c=18.0, humidity_pct=70.0, shock_g=2.0, gas_ratio=1.1)
+    tomato_safe = evaluate_environment_fit("tomato", temp_c=15.0, humidity_pct=85.0, shock_g=1.2, gas_ratio=1.0)
 
     assert tomato_fit["temp_tone"] == "lime"
-    assert berry_fit["temp_tone"] in ("amber", "crimson")
-    assert berry_fit["shock_tone"] == "crimson"
-    assert apple_bump["shock_tone"] == "amber"
-    assert apple_safe["shock_tone"] == "lime"
-    assert apple_safe["temp_tone"] == "lime"
-    assert berry_fit["gas_tone"] == "crimson"
+    assert egg_fit["temp_tone"] in ("amber", "crimson")
+    assert egg_fit["shock_tone"] == "crimson"
+    assert tomato_bump["shock_tone"] == "amber"
+    assert tomato_safe["shock_tone"] == "lime"
+    assert tomato_safe["temp_tone"] == "lime"
+    assert egg_fit["gas_tone"] == "crimson"
+
+
+def test_entity_spotlight_cards():
+    for fkey in SUPPORTED_FRUITS:
+        crate = {"specimen_id": f"DEMO-{fkey.upper()}", "fruit_type": fkey, "label": "FRESH", "shelf_life_days": 3.2}
+        live = build_entity_card_html(fkey, [crate], is_active=True)
+        assert get_fruit_visual(fkey).category in live
+        assert "<svg" in live and "3.2d" in live and "FRESH" in live and " active" in live
+        empty = build_entity_card_html(fkey, [])
+        assert "NO CRATE" in empty and " active" not in empty
 
 
 def test_ui_components_render_cards_traces_and_theme_config():
     card_html = _build_fleet_card_html(
         {
             "node_id": "BOX-2",
-            "specimen_id": "DEMO-MANGO-02",
-            "fruit_type": "mango",
+            "specimen_id": "DEMO-EGG-02",
+            "fruit_type": "egg",
             "label": "RIPENING",
             "conn_type": "SIM_4G",
             "battery_pct": 88.0,
@@ -77,7 +87,7 @@ def test_ui_components_render_cards_traces_and_theme_config():
         },
         is_active=True,
     )
-    assert "Mango" in card_html
+    assert "Egg" in card_html
     assert "BOX-2" in card_html
     assert "active" in card_html
 
@@ -111,8 +121,8 @@ def test_streamlit_dashboard_renders_without_exceptions():
     at.run()
     assert not at.exception
     tab_labels = {t.label for t in at.tabs}
-    assert "📡 Live Multi-Fruit Fleet & Telemetry" in tab_labels
-    assert "🧪 5-Fruit Simulator & AI Metrics" in tab_labels
+    assert "📡 Live Fleet & Telemetry" in tab_labels
+    assert "🧪 Simulator & AI Metrics" in tab_labels
     assert '📦 11" × 6" × 5" Dual-Box CAD & Wiring' in tab_labels
     assert any("Telegram Bot Notifications" in e.label for e in at.expander)
     css_txt = (ROOT / "assets" / "spore_watch.css").read_text(encoding="utf-8")

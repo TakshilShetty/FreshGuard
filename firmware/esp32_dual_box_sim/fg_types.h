@@ -32,6 +32,13 @@ struct BoxReading {
   float gx, gy, gz;
   float shock_g;
   float pitch_deg, roll_deg;
+  bool has_mq3b;
+  int gas_mq3_b;
+  bool has_weight;
+  float weight_g;
+  bool has_color;
+  float lux;
+  uint16_t color_r, color_g, color_b, color_c;
   bool has_vbat;
   float vbat_v;
   float battery_pct;

@@ -53,6 +53,25 @@ def get_config() -> Dict[str, str]:
     }
 
 
+_col_state: Dict[str, Dict[str, Any]] = {}
+
+
+def _has_column(name: str) -> bool:
+    """True once `readings.<name>` exists (re-probed every 60 s). Sending an unknown column would make PostgREST reject the whole row."""
+    import time
+    st = _col_state.setdefault(name, {"ok": False, "checked": 0.0})
+    if st["ok"] or time.time() - st["checked"] < 60:
+        return st["ok"]
+    st["checked"] = time.time()
+    try:
+        req = urllib.request.Request(f"{_SUPABASE_URL}/rest/v1/readings?select={name}&limit=1", headers=_postgrest_headers())
+        with urllib.request.urlopen(req, timeout=3.0):
+            st["ok"] = True
+    except Exception:
+        pass
+    return st["ok"]
+
+
 def _postgrest_headers() -> Dict[str, str]:
     _ensure_env()
     return {
@@ -102,6 +121,13 @@ def sync_reading(document: Dict[str, Any], block: bool = False) -> None:
                 "temperature_c": _safe_float(document.get("temperature_c")),
                 "humidity_percent": _safe_float(document.get("humidity_percent")),
                 "weight_g": _safe_float(document.get("weight_g")),
+                **{
+                    col: _safe_float(document.get(col))
+                    for col in ("gas_mq3_b", "shock_g", "pitch_deg", "roll_deg")
+                    if _has_column(col)
+                },
+                **({"compartments": document["compartments"]}
+                   if document.get("compartments") and _has_column("compartments") else {}),
                 "lux": _safe_float(document.get("lux")),
                 "color_r": _safe_int(document.get("color_r")),
                 "color_g": _safe_int(document.get("color_g")),

@@ -315,7 +315,7 @@ def format_alert_message(
 def format_fleet_summary(fleet_nodes: List[Dict[str, Any]], public_url: str = "") -> str:
     """Format a mobile-friendly fleet status message for Telegram /status & /fleet."""
     if not fleet_nodes:
-        msg = "🧺 <b>FreshGuard Fleet Status</b>\nNo live crates have reported yet. Start hardware ingestion or the 5-fruit simulator."
+        msg = "🧺 <b>FreshGuard Fleet Status</b>\nNo live crates have reported yet. Start hardware ingestion or the entity simulator."
         if public_url.strip():
             clean_url = public_url.strip() if public_url.strip().startswith("http") else f"https://{public_url.strip()}"
             msg += f'\n\n🔗 <a href="{html.escape(clean_url, quote=True)}">Open Dashboard</a>'

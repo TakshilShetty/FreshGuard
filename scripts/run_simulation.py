@@ -2,7 +2,7 @@
 
 Usage:
     python scripts/run_simulation.py --mode generate
-    python scripts/run_simulation.py --mode stream --fruits banana,mango,tomato,apple,strawberry --accelerated
+    python scripts/run_simulation.py --mode stream --fruits banana,tomato,egg --accelerated
 """
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ def _post_batch(api_url: str, frames: list[dict]) -> bool:
 def main() -> None:
     ap = argparse.ArgumentParser(description="FreshGuard Multi-Fruit Transit & Cellular Simulator")
     ap.add_argument("--mode", choices=["generate", "stream"], default="generate")
-    ap.add_argument("--fruits", default=",".join(SUPPORTED_FRUITS), help="Comma-separated fruits (3-5)")
+    ap.add_argument("--fruits", default=",".join(SUPPORTED_FRUITS), help="Comma-separated entities (banana,tomato,egg)")
     ap.add_argument("--steps", type=int, default=40, help="Number of simulation steps when streaming")
     ap.add_argument("--dt-hours", type=float, default=2.5, help="Simulated hours per step")
     ap.add_argument("--interval", type=float, default=1.0, help="Wall-clock seconds between streamed ticks")
