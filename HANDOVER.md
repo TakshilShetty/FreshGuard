@@ -128,5 +128,6 @@ python start.py --no-ingest        # Wi-Fi mode (current). Use --port COM5 inste
 - **Model features:** `models/model.joblib` (v3) was not trained on egg (`fruit_code=5`), and it doesn't use `weight_g`, colour or MQ-135 natively. The egg score runs MQ-135 through the MQ-3 feature slot, which is a heuristic.
 - **`handling_integrity_score` reads 0.0** on all compartments. Not investigated; it's derived from shock/tilt in `ai_engine`.
 - **Supabase `alerts` table** exists but is not written by Python.
+- **Security: the public API has no auth.** `https://freshguard.xqv91.shop/api/*` (ingest, node commands, simulation) is reachable by anyone via the tunnel. Next step: require a shared-secret header (e.g. `X-FG-Key`, value in `.env` + firmware `secrets.h`) on `/api/ingest*` and `/api/nodes/*`, or put the tunnel behind Cloudflare Access service tokens.
 - **Other firmware folders:** `firmware/esp32_freshguard_iot/`, `esp32_sensor/`, `fg_phase2_diag*/` and `fg_sim_scan/` are older or diagnostic sketches. The **active one is `esp32_dual_box_sim/`**.
 - **CAD:** `cad/` generates the earlier dual-box crate dielines and STL, viewable in Streamlit tab 3.
