@@ -109,13 +109,14 @@ COMPARTMENT_GAS = (("banana", "gas_raw", False), ("tomato", "gas_mq3_b", False),
 _COMPARTMENT_KEYS = ("label", "risk_score", "risk_level", "shelf_life_days", "bio_freshness_score",
                      "handling_integrity_score", "composite_transit_score")
 
-# High-sensitivity MQ ADC thresholds for BOX-1 compartments: (clean_floor, ripening_gt, spoiled_gt).
-# Banana (MQ-3 #1, gas_raw):   <=600 FRESH, 601..900 RIPENING, >900 SPOILED
-# Tomato (MQ-3 #2, gas_mq3_b): <=580 FRESH, 581..800 RIPENING, >800 SPOILED
-# Egg    (MQ-135, gas_mq135):  keeps calibrated delta scoring (<+25 FRESH, +25..54 RIPENING, +55+ SPOILED)
+# Explicit MQ ADC thresholds for BOX-1 compartments: (clean_floor, ripening_gt, spoiled_gt).
+# Banana (MQ-3 #1, gas_raw):   0..650 FRESH, 651..850 RIPENING, >850 SPOILED
+# Tomato (MQ-3 #2, gas_mq3_b): 0..700 FRESH, 701..850 RIPENING, >850 SPOILED
+# Egg    (MQ-135, gas_mq135):  0..750 FRESH (normal ~650), 751..1000 RIPENING, >1000 SPOILED
 BOX1_MQ_THRESHOLDS: Dict[str, tuple[float, float, float]] = {
-    "banana": (385.0, 600.0, 900.0),
-    "tomato": (445.0, 580.0, 800.0),
+    "banana": (400.0, 650.0, 850.0),
+    "tomato": (500.0, 700.0, 850.0),
+    "egg":    (650.0, 750.0, 1000.0),
 }
 
 
@@ -244,16 +245,20 @@ def _mq135_coupled_egg_weight(
 ) -> float:
     """Hardcoded MQ-135 moisture-loss coupling for BOX-1 when HX711 is offline.
 
-    Keeps weight near ~60 g while FRESH, drops ~3.5-6.5 g when RIPENING, and ~7.5-15 g when SPOILED.
+    Keeps weight near ~60 g while FRESH (<=750, normal ~650), drops ~3.5-6.5 g when RIPENING (751..1000),
+    and ~7.5-15 g when SPOILED (>1000).
     """
     label = str((egg_comp or {}).get("label") or "FRESH").upper()
-    delta = max(0.0, gas_mq135 - baseline_mq135) if baseline_mq135 is not None else 0.0
-    if label == "SPOILED" or delta >= 120.0:
-        loss = 7.5 + min(7.5, max(0.0, delta - 120.0) * 0.04)
-    elif label == "RIPENING" or delta >= 70.0:
-        loss = 3.5 + min(3.0, max(0.0, delta - 70.0) * 0.06)
+    clean_floor, ripe_thr, spoil_thr = BOX1_MQ_THRESHOLDS["egg"]
+    if label == "SPOILED" or gas_mq135 > spoil_thr:
+        excess = max(0.0, gas_mq135 - spoil_thr)
+        loss = 7.5 + min(7.5, excess * 0.03)
+    elif label == "RIPENING" or gas_mq135 > ripe_thr:
+        t = max(0.0, min(1.0, (gas_mq135 - ripe_thr) / max(1.0, spoil_thr - ripe_thr)))
+        loss = 3.5 + 3.0 * t
     else:
-        loss = min(1.0, max(0.0, delta - 25.0) * 0.02)
+        t = max(0.0, min(1.0, (gas_mq135 - clean_floor) / max(1.0, ripe_thr - clean_floor)))
+        loss = t * 1.0
     return round(max(42.0, base_weight - loss), 1)
 
 
