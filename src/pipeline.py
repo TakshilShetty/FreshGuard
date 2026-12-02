@@ -109,13 +109,65 @@ COMPARTMENT_GAS = (("banana", "gas_raw", False), ("tomato", "gas_mq3_b", False),
 _COMPARTMENT_KEYS = ("label", "risk_score", "risk_level", "shelf_life_days", "bio_freshness_score",
                      "handling_integrity_score", "composite_transit_score")
 
+# High-sensitivity MQ ADC thresholds for BOX-1 compartments: (clean_floor, ripening_gt, spoiled_gt).
+# Banana (MQ-3 #1, gas_raw):   <=600 FRESH, 601..900 RIPENING, >900 SPOILED
+# Tomato (MQ-3 #2, gas_mq3_b): <=580 FRESH, 581..800 RIPENING, >800 SPOILED
+# Egg    (MQ-135, gas_mq135):  keeps calibrated delta scoring (<+25 FRESH, +25..54 RIPENING, +55+ SPOILED)
+BOX1_MQ_THRESHOLDS: Dict[str, tuple[float, float, float]] = {
+    "banana": (385.0, 600.0, 900.0),
+    "tomato": (445.0, 580.0, 800.0),
+}
 
-def _apply_delta_spoilage(res: Dict[str, Any], gas: float, baseline: Optional[float]) -> Dict[str, Any]:
-    """High-sensitivity MQ delta scoring: clean (<+25)=FRESH, +25..54=RIPENING, +55+=SPOILED."""
+
+def _apply_delta_spoilage(
+    res: Dict[str, Any],
+    gas: float,
+    baseline: Optional[float],
+    fruit: Optional[str] = None,
+    use_box1_thresholds: bool = False,
+) -> Dict[str, Any]:
+    """High-sensitivity MQ spoilage scoring.
+
+    For BOX-1 banana/tomato (unless manually recalibrated), applies high-sensitivity ADC bands
+    (Banana: >600 RIPENING, >900 SPOILED; Tomato: >580 RIPENING, >800 SPOILED).
+    For egg and all other nodes, applies calibrated delta scoring (<+25 FRESH, +25..54 RIPENING, +55+ SPOILED).
+    """
+    out = dict(res)
+    handling = float(out.get("handling_integrity_score") if out.get("handling_integrity_score") is not None else 100.0)
+
+    if use_box1_thresholds and fruit in BOX1_MQ_THRESHOLDS:
+        clean_floor, ripe_thr, spoil_thr = BOX1_MQ_THRESHOLDS[fruit]
+        if gas > spoil_thr:
+            excess = gas - spoil_thr
+            risk = round(min(98.0, 75.0 + excess * 0.12), 1)
+            out["label"] = "SPOILED"
+            out["risk_level"] = "CRITICAL" if risk >= 80.0 else "HIGH"
+            out["risk_score"] = risk
+            out["bio_freshness_score"] = round(max(2.0, 100.0 - risk), 1)
+            out["shelf_life_days"] = round(max(0.05, 0.4 - min(0.35, excess * 0.0015)), 2)
+        elif gas > ripe_thr:
+            frac = (gas - ripe_thr) / max(1.0, spoil_thr - ripe_thr)
+            risk = round(42.0 + frac * 26.0, 1)
+            out["label"] = "RIPENING"
+            out["risk_level"] = "MEDIUM"
+            out["risk_score"] = risk
+            out["bio_freshness_score"] = round(max(32.0, 100.0 - risk), 1)
+            out["shelf_life_days"] = round(max(0.6, 2.8 - frac * 2.0), 2)
+        else:
+            frac = max(0.0, min(1.0, (gas - clean_floor) / max(1.0, ripe_thr - clean_floor)))
+            risk = round(5.0 + frac * 31.0, 1)
+            out["label"] = "FRESH"
+            out["risk_level"] = "LOW"
+            out["risk_score"] = risk
+            out["bio_freshness_score"] = round(100.0 - risk, 1)
+            out["shelf_life_days"] = round(max(3.0, 5.5 - frac * 2.2), 2)
+        out["shelf_life_hours"] = round(float(out["shelf_life_days"]) * 24.0, 1)
+        out["composite_transit_score"] = round(0.60 * float(out["bio_freshness_score"]) + 0.40 * handling, 1)
+        return out
+
     if baseline is None:
         return res
     delta = gas - baseline
-    out = dict(res)
     if delta >= 55.0:
         risk = max(float(out.get("risk_score") or 0.0), min(98.0, 75.0 + (delta - 55.0) * 0.15))
         out["label"] = "SPOILED"
@@ -143,7 +195,8 @@ def _apply_delta_spoilage(res: Dict[str, Any], gas: float, baseline: Optional[fl
 
 def _score_compartments(raw: Dict[str, Any], sid: str, nid: str, box_fruit: str,
                         box_result: Dict[str, Any],
-                        baseline_overrides: Optional[Dict[str, Optional[float]]] = None) -> Dict[str, Dict[str, Any]]:
+                        baseline_overrides: Optional[Dict[str, Optional[float]]] = None,
+                        use_box1_thresholds: bool = False) -> Dict[str, Dict[str, Any]]:
     """AI-score every compartment from its own gas sensor; temp/humidity/IMU are shared.
 
     Each compartment uses its own node calibration key (`<nid>-<fruit>`) so Tomato/Egg
@@ -158,7 +211,9 @@ def _score_compartments(raw: Dict[str, Any], sid: str, nid: str, box_fruit: str,
         if fruit == box_fruit:
             cal = ai_engine.get_node_calibration(nid, sid)
             baseline = overrides.get(fruit, cal.get("baseline_mq3"))
-            res = _apply_delta_spoilage(box_result, gas, baseline)
+            res = _apply_delta_spoilage(
+                box_result, gas, baseline, fruit=fruit, use_box1_thresholds=use_box1_thresholds
+            )
         else:
             comp_nid = f"{nid}-{fruit}"
             cal = ai_engine.get_node_calibration(comp_nid)
@@ -171,7 +226,9 @@ def _score_compartments(raw: Dict[str, Any], sid: str, nid: str, box_fruit: str,
                 res = ai_engine.predict_sample(sample)
                 default_base = cal.get("baseline_mq135") if is_mq135 else cal.get("baseline_mq3")
                 baseline = overrides.get(fruit, default_base)
-                res = _apply_delta_spoilage(res, gas, baseline)
+                res = _apply_delta_spoilage(
+                    res, gas, baseline, fruit=fruit, use_box1_thresholds=use_box1_thresholds
+                )
             except Exception as exc:  # one compartment failing must not drop the reading
                 logger.warning("Compartment %s scoring failed: %s", fruit, exc)
                 continue
@@ -220,20 +277,19 @@ def _mq3_coupled_banana_color(
     Greenish yellow (FRESH) -> yellowish brown (RIPENING) -> brownish -> black (SPOILED).
     """
     label = str((banana_comp or {}).get("label") or "FRESH").upper()
-    delta = max(0.0, gas_raw - baseline_mq3) if baseline_mq3 is not None else 0.0
+    clean_floor, ripe_thr, spoil_thr = BOX1_MQ_THRESHOLDS["banana"]
     if label == "SPOILED":
-        delta = max(delta, 120.0)
+        excess = max(0.0, gas_raw - spoil_thr)
+        if excess < 150.0:
+            r_ui, g_ui, b_ui = _lerp_rgb((108, 64, 20), (58, 36, 16), excess / 150.0)
+        else:
+            r_ui, g_ui, b_ui = _lerp_rgb((46, 30, 18), (20, 16, 14), (excess - 150.0) / 150.0)
     elif label == "RIPENING":
-        delta = max(delta, 70.0)
-
-    if delta < 70.0:
-        r_ui, g_ui, b_ui = _lerp_rgb((182, 212, 42), (218, 195, 38), delta / 70.0)
-    elif delta < 120.0:
-        r_ui, g_ui, b_ui = _lerp_rgb((185, 135, 32), (130, 82, 22), (delta - 70.0) / 50.0)
-    elif delta < 180.0:
-        r_ui, g_ui, b_ui = _lerp_rgb((108, 64, 20), (58, 36, 16), (delta - 120.0) / 60.0)
+        t = (gas_raw - ripe_thr) / max(1.0, spoil_thr - ripe_thr)
+        r_ui, g_ui, b_ui = _lerp_rgb((185, 135, 32), (130, 82, 22), t)
     else:
-        r_ui, g_ui, b_ui = _lerp_rgb((46, 30, 18), (20, 16, 14), (delta - 180.0) / 80.0)
+        t = (gas_raw - clean_floor) / max(1.0, ripe_thr - clean_floor)
+        r_ui, g_ui, b_ui = _lerp_rgb((182, 212, 42), (218, 195, 38), t)
 
     clear_c = 1200 + (int(float(raw_clear or 0)) % 25)
     return (
@@ -300,7 +356,7 @@ class IngestionHub:
         self, node_id: str, fruit: str, cal_baseline: Optional[float], gas: float
     ) -> Optional[float]:
         """Adaptive clean-air baseline for BOX-1 that tracks thermal drift but freezes on spikes."""
-        if cal_baseline is None or node_id != "BOX-1" or node_id in self._manual_cal_nodes:
+        if cal_baseline is None or node_id != "BOX-1" or node_id in self._manual_cal_nodes or fruit in BOX1_MQ_THRESHOLDS:
             return cal_baseline
         key = f"{node_id}:{fruit}"
         if key not in self._live_baselines:
@@ -484,11 +540,18 @@ class IngestionHub:
                     raw_b = comp_cal.get("baseline_mq135") if is_mq135 else comp_cal.get("baseline_mq3")
                 baseline_overrides[fruit] = self._track_clean_baseline(nid, fruit, raw_b, gas_val)
 
+        use_box1_thr = nid == "BOX-1" and nid not in self._manual_cal_nodes
         if raw_reading.get("gas_raw") is not None:
             ai_result = _apply_delta_spoilage(
-                ai_result, float(raw_reading["gas_raw"]), baseline_overrides.get(ftype, box_cal.get("baseline_mq3"))
+                ai_result,
+                float(raw_reading["gas_raw"]),
+                baseline_overrides.get(ftype, box_cal.get("baseline_mq3")),
+                fruit=ftype,
+                use_box1_thresholds=use_box1_thr,
             )
-        compartments = _score_compartments(raw_reading, sid, nid, ftype, ai_result, baseline_overrides)
+        compartments = _score_compartments(
+            raw_reading, sid, nid, ftype, ai_result, baseline_overrides, use_box1_thresholds=use_box1_thr
+        )
 
         source_val = str(raw_reading.get("source") or SOURCE_LABEL)
         document: Dict[str, Any] = {
