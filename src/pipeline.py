@@ -296,7 +296,7 @@ def _mq3_coupled_banana_color(
         t = (gas_raw - clean_floor) / max(1.0, ripe_thr - clean_floor)
         r_ui, g_ui, b_ui = _lerp_rgb((182, 212, 42), (218, 195, 38), t)
 
-    clear_c = 1200 + (int(float(raw_clear or 0)) % 25)
+    clear_c = 1200 + (int(float(raw_clear if raw_clear is not None else gas_raw)) % 25)
     return (
         int(round(r_ui / 255.0 * clear_c)),
         int(round(g_ui / 255.0 * clear_c)),
@@ -609,7 +609,7 @@ class IngestionHub:
                 compartments.get("egg"),
             )
 
-        if nid == "BOX-1" and document.get("color_c") is not None and document.get("gas_raw") is not None:
+        if nid == "BOX-1" and document.get("gas_raw") is not None:
             cr, cg, cb, cc = _mq3_coupled_banana_color(
                 float(document["gas_raw"]),
                 baseline_overrides.get("banana", box_cal.get("baseline_mq3")),
